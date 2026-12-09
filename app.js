@@ -2484,6 +2484,178 @@
 
 
 
+  async function renderAdminMusicLibrary(content) {
+    const result = await supabase.from("music_uploaded_songs")
+      .select("id, storage_path, title, artist, album, file_size, created_at")
+      .order("created_at", { ascending: false });
+    if (result.error) {
+      content.innerHTML = '<div class="admin-empty-state"><h3>Music upload storage is not ready</h3><p>' +
+        escapeHTML(result.error.message) +
+        '</p><small>Run supabase_music_management.sql in Supabase SQL Editor first.</small></div>';
+      return;
+    }
+
+    content.innerHTML =
+      '<section class="admin-upload-panel">' +
+        '<div class="eyebrow">ADMIN MUSIC STUDIO</div>' +
+        '<h3>Upload new music</h3>' +
+        '<p>Upload an audio file and optional album artwork. New songs appear for all signed-in users automatically.</p>' +
+        '<form id="admin-song-upload-form" class="msmi-form" enctype="multipart/form-data">' +
+          '<label for="admin-song-file">AUDIO FILE</label>' +
+          '<input id="admin-song-file" name="audio_file" type="file" accept=".mp3,.wav,.flac,.m4a,.aac,.ogg,.oga,.opus,audio/*" required>' +
+          '<div class="admin-upload-fields">' +
+            '<div><label for="admin-song-title">SONG TITLE</label><input id="admin-song-title" name="title" maxlength="180" placeholder="Auto from filename"></div>' +
+            '<div><label for="admin-song-artist">ARTIST</label><input id="admin-song-artist" name="artist" maxlength="180" placeholder="Unknown Artist"></div>' +
+            '<div><label for="admin-song-album">ALBUM</label><input id="admin-song-album" name="album" maxlength="180" placeholder="MSMI Uploads"></div>' +
+          '</div>' +
+          '<label for="admin-song-artwork">ALBUM COVER (OPTIONAL)</label>' +
+          '<input id="admin-song-artwork" name="artwork_file" type="file" accept="image/jpeg,image/png,image/webp,image/avif">' +
+          '<button class="primary-button msmi-form-submit" id="admin-song-upload-submit" type="submit">UPLOAD SONG TO MSMI MUSIC</button>' +
+          '<small id="admin-upload-status" class="admin-upload-status">Audio files up to 250 MB. Original audio is stored without re-encoding.</small>' +
+        '</form>' +
+      '</section>' +
+      '<section class="admin-uploaded-library"><div class="admin-library-heading"><h3>Uploaded songs</h3><span>' +
+        (result.data || []).length + ' files</span></div><div id="admin-uploaded-song-list" class="admin-uploaded-song-list"></div></section>';
+
+    const list = content.querySelector("#admin-uploaded-song-list");
+    (result.data || []).forEach(song => {
+      const row = document.createElement("article");
+      row.className = "admin-uploaded-song";
+      const copy = document.createElement("div");
+      copy.className = "admin-uploaded-song-copy";
+      const title = document.createElement("strong");
+      title.textContent = song.title || "Untitled song";
+      const meta = document.createElement("small");
+      meta.textContent = (song.artist || "Unknown Artist") + " · " + (song.album || "MSMI Uploads") +
+        " · " + (Number(song.file_size || 0) / (1024 * 1024)).toFixed(1) + " MB";
+      copy.append(title, meta);
+      const remove = document.createElement("button");
+      remove.className = "reject-action";
+      remove.type = "button";
+      remove.dataset.deleteUploadedSong = song.id;
+      remove.textContent = "DELETE";
+      row.append(copy, remove);
+      list.appendChild(row);
+    });
+    if (!result.data?.length) {
+      list.innerHTML = '<div class="admin-empty-state"><h3>No admin uploads yet</h3><p>Your uploaded songs will appear here.</p></div>';
+    }
+  }
+
+  async function uploadAdminSong(form) {
+    if (!isAdmin) return;
+    const audioFile = form.querySelector('[name="audio_file"]')?.files?.[0];
+    const artworkFile = form.querySelector('[name="artwork_file"]')?.files?.[0] || null;
+    const button = form.querySelector("#admin-song-upload-submit");
+    const status = form.querySelector("#admin-upload-status");
+    if (!audioFile) { toast("Choose an audio file first."); return; }
+
+    const allowed = ["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"];
+    const extension = audioFile.name.split(".").pop().toLowerCase();
+    if (!allowed.includes(extension)) { toast("Unsupported audio format."); return; }
+    if (audioFile.size > 250 * 1024 * 1024) { toast("The maximum upload size is 250 MB."); return; }
+    if (artworkFile && !/^image\/(jpeg|png|webp|avif)$/i.test(artworkFile.type)) {
+      toast("Album artwork must be JPG, PNG, WEBP or AVIF.");
+      return;
+    }
+
+    const safeName = audioFile.name.replace(/[^a-zA-Z0-9._-]+/g, "_");
+    const unique = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 9);
+    const audioPath = "songs/" + unique + "-" + safeName;
+    let artworkPath = null;
+    const uploadedPaths = [];
+    button.disabled = true;
+    button.textContent = "UPLOADING...";
+    status.textContent = "Uploading original audio file. Keep this panel open...";
+
+    try {
+      const audioUpload = await supabase.storage.from("msmi-music").upload(audioPath, audioFile, {
+        cacheControl: "3600", upsert: false,
+        contentType: audioFile.type || "audio/" + extension
+      });
+      if (audioUpload.error) throw audioUpload.error;
+      uploadedPaths.push(audioPath);
+
+      if (artworkFile) {
+        artworkPath = "artwork/" + unique + "-" + artworkFile.name.replace(/[^a-zA-Z0-9._-]+/g, "_");
+        const coverUpload = await supabase.storage.from("msmi-music").upload(artworkPath, artworkFile, {
+          cacheControl: "86400", upsert: false, contentType: artworkFile.type
+        });
+        if (coverUpload.error) throw coverUpload.error;
+        uploadedPaths.push(artworkPath);
+      }
+
+      const title = form.querySelector('[name="title"]')?.value.trim() ||
+        audioFile.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+      const artist = form.querySelector('[name="artist"]')?.value.trim() || "Unknown Artist";
+      const album = form.querySelector('[name="album"]')?.value.trim() || "MSMI Uploads";
+      const inserted = await supabase.from("music_uploaded_songs").insert({
+        storage_path: audioPath, artwork_path: artworkPath,
+        title, artist, album, mime_type: audioFile.type || "audio/" + extension,
+        file_size: audioFile.size, created_by: profile.id
+      }).select("id").single();
+      if (inserted.error) throw inserted.error;
+
+      form.reset();
+      toast("Song uploaded successfully. It is now available to all users.");
+      await refreshLibraryInBackground(true);
+      await renderAdminRequests();
+    } catch (error) {
+      if (uploadedPaths.length) await supabase.storage.from("msmi-music").remove(uploadedPaths);
+      console.error("Admin music upload failed:", error);
+      status.textContent = error.message || "Upload failed.";
+      toast("Song upload failed: " + (error.message || "Unknown error"));
+    } finally {
+      const freshButton = document.querySelector("#admin-song-upload-submit");
+      if (freshButton) { freshButton.disabled = false; freshButton.textContent = "UPLOAD SONG TO MSMI MUSIC"; }
+    }
+  }
+
+  async function deleteUploadedSong(id) {
+    if (!isAdmin || !id || !confirm("Delete this uploaded song for every user?")) return;
+    const found = await supabase.from("music_uploaded_songs")
+      .select("id, storage_path, artwork_path").eq("id", id).single();
+    if (found.error || !found.data) { toast(found.error?.message || "Song not found."); return; }
+
+    const songPath = "uploaded:" + id;
+    const references = await supabase.from("music_playlist_songs").delete().eq("song_path", songPath);
+    if (references.error) { toast("Could not remove playlist references: " + references.error.message); return; }
+
+    const paths = [found.data.storage_path, found.data.artwork_path].filter(Boolean);
+    const removed = await supabase.storage.from("msmi-music").remove(paths);
+    if (removed.error) { toast("Storage deletion failed: " + removed.error.message); return; }
+
+    const deleted = await supabase.from("music_uploaded_songs").delete().eq("id", id);
+    if (deleted.error) { toast("Song file was removed, but its record could not be deleted: " + deleted.error.message); return; }
+
+    tracks = tracks.filter(track => track.uploadedSongId !== id);
+    updateCounts();
+    if (currentView !== "admin") renderCurrentView();
+    await renderAdminRequests();
+    toast("Uploaded song deleted.");
+  }
+
+  async function deleteCurrentPlaylist() {
+    const playlist = currentPlaylist;
+    if (!playlist || !(playlist.user_id === profile.id || isAdmin)) {
+      toast("You do not have permission to delete this playlist.");
+      return;
+    }
+    if (!confirm('Delete playlist "' + playlist.name + '" and its song list?')) return;
+
+    const songs = await supabase.from("music_playlist_songs").delete().eq("playlist_id", playlist.id);
+    if (songs.error) { toast("Could not clear playlist songs: " + songs.error.message); return; }
+    const removed = await supabase.from("music_playlists").delete().eq("id", playlist.id);
+    if (removed.error) { toast("Could not delete playlist: " + removed.error.message); return; }
+
+    currentPlaylist = null;
+    window.MSMI_CURRENT_PLAYLIST = null;
+    window.MSMI_CURRENT_PLAYLIST_SONGS = [];
+    await loadPlaylists();
+    changeView("playlists");
+    toast("Playlist deleted.");
+  }
+
   async function renderAdminRequests() {
     if (!isAdmin) { toast("Admin access required."); return; }
     const container = $("#track-list");
