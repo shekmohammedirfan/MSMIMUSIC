@@ -3921,7 +3921,7 @@ body.expanded-player-open { overflow:hidden; }
 .now-disc-cover img { object-fit:cover; }
 .collection-view-toolbar,.discover-view-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; color:#a99bbd; font-size:10px; font-weight:800; letter-spacing:1px; }
 .view-mode-switch { display:flex; flex-wrap:wrap; gap:6px; }
-.view-mode-switch button { min-height:34px; padding:7px 11px; border:1px solid #ffffff18; border-radius:9px; color:#bdb0ce; background:#ffffff08; font:700 10px inherit; cursor:pointer; transition:.18s ease; }
+.view-mode-switch button { min-height:34px; padding:7px 11px; border:1px solid #ffffff18; border-radius:9px; color:#bdb0ce; background:#ffffff08; font:700 10px/1.2 "Outfit",sans-serif; cursor:pointer; transition:.18s ease; }
 .view-mode-switch button.active,.view-mode-switch button:hover { color:#fff; border-color:#b77aff80; background:#9b5cff24; }
 .discover-track-meta { display:flex; min-width:0; flex-direction:column; align-items:flex-start; gap:4px; }
 .discover-track-meta .offline-track-status { margin-top:4px; }
