@@ -4,6 +4,10 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
@@ -12,6 +16,8 @@ import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.WindowInsets;
 import android.util.Base64;
@@ -22,6 +28,7 @@ import android.webkit.SslErrorHandler;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -29,6 +36,11 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebResourceResponse;
 import androidx.webkit.WebViewAssetLoader;
+import androidx.core.app.NotificationCompat;
+import androidx.media.session.MediaButtonReceiver;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
 import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -38,7 +50,7 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final String HOME_URL = "https://msmi-music.vercel.app/index.html";
     private static final String WEBSITE_HOST = "msmi-music.vercel.app";
-    private static final String APP_VERSION = "1.3.0";
+    private static final String APP_VERSION = "1.3.1";
 
     // Local fallback used only if the website's SVG logo cannot be loaded.
     private static final String FALLBACK_LOGO_SVG =
@@ -59,6 +71,15 @@ public class MainActivity extends Activity {
     private WebViewAssetLoader assetLoader;
     private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
     private ValueCallback<Uri[]> fileChooserCallback;
+    private MediaSessionCompat mediaSession;
+    private NotificationManager notificationManager;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static final String MEDIA_CHANNEL = "msmi_music_playback";
+    private static final int MEDIA_NOTIFICATION_ID = 7310;
+    private String mediaTitle = "MSMI MUSIC";
+    private String mediaArtist = "Choose a track to begin";
+    private String mediaAlbum = "MSMI MUSIC";
+    private boolean mediaPlaying = false;
 
     @SuppressLint({"SetJavaScriptEnabled", "InlinedApi"})
     @Override
@@ -74,6 +95,8 @@ public class MainActivity extends Activity {
         applySystemBarInsets();
 
         webView = findViewById(R.id.web_view);
+        setupMediaSession();
+        webView.addJavascriptInterface(new AndroidMediaBridge(), "MSMIMedia");
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         offlinePanel = findViewById(R.id.offline_panel);
         offlineMessage = findViewById(R.id.offline_message);
@@ -215,7 +238,133 @@ public class MainActivity extends Activity {
         });
 
         webView.setBackgroundColor(Color.rgb(9, 7, 20));
+        handleMediaIntent(getIntent());
         webView.loadUrl(HOME_URL);
+    }
+
+
+    private void setupMediaSession() {
+        notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && notificationManager != null) {
+            NotificationChannel channel = new NotificationChannel(
+                    MEDIA_CHANNEL, "Music playback", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Playback controls for MSMI MUSIC");
+            channel.setShowBadge(false);
+            notificationManager.createNotificationChannel(channel);
+        }
+        mediaSession = new MediaSessionCompat(this, "MSMIMUSIC");
+        mediaSession.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
+                | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        mediaSession.setCallback(new MediaSessionCompat.Callback() {
+            @Override public void onPlay() { runPlayerCommand("togglePlay"); }
+            @Override public void onPause() { runPlayerCommand("pause"); }
+            @Override public void onSkipToNext() { runPlayerCommand("nextTrack"); }
+            @Override public void onSkipToPrevious() { runPlayerCommand("previousTrack"); }
+            @Override public void onSeekTo(long position) {
+                runPlayerCommand("seekTo", String.valueOf(position / 1000.0));
+            }
+        });
+        mediaSession.setActive(true);
+    }
+
+    private void runPlayerCommand(String command) { runPlayerCommand(command, null); }
+    private void runPlayerCommand(String command, String value) {
+        if (webView == null) return;
+        String script;
+        if ("pause".equals(command)) script = "document.getElementById('audio-player')?.pause()";
+        else if ("togglePlay".equals(command)) script = "window.MSMI_ANDROID_MEDIA && window.MSMI_ANDROID_MEDIA.togglePlay()";
+        else if ("nextTrack".equals(command)) script = "window.MSMI_ANDROID_MEDIA && window.MSMI_ANDROID_MEDIA.nextTrack()";
+        else if ("previousTrack".equals(command)) script = "window.MSMI_ANDROID_MEDIA && window.MSMI_ANDROID_MEDIA.previousTrack()";
+        else script = "window.MSMI_ANDROID_MEDIA && window.MSMI_ANDROID_MEDIA.seekTo(" + value + ")";
+        mainHandler.post(() -> webView.evaluateJavascript(script, null));
+    }
+
+    private void updateMediaNotification() {
+        if (mediaSession == null || notificationManager == null) return;
+        long actions = PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE
+                | PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+                | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_SEEK_TO;
+        PlaybackStateCompat state = new PlaybackStateCompat.Builder()
+                .setActions(actions)
+                .setState(mediaPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
+                        PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, mediaPlaying ? 1f : 0f)
+                .build();
+        mediaSession.setPlaybackState(state);
+        mediaSession.setMetadata(new MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, mediaTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, mediaArtist)
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, mediaAlbum)
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, 0L)
+                .build());
+
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent contentIntent = PendingIntent.getActivity(this, 10, openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent previousIntent = mediaActionIntent("PREVIOUS", 11);
+        PendingIntent playIntent = mediaActionIntent("TOGGLE", 12);
+        PendingIntent nextIntent = mediaActionIntent("NEXT", 13);
+
+        Notification notification = new NotificationCompat.Builder(this, MEDIA_CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(mediaTitle)
+                .setContentText(mediaArtist)
+                .setSubText(mediaAlbum)
+                .setContentIntent(contentIntent)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setOngoing(mediaPlaying)
+                .addAction(new NotificationCompat.Action(android.R.drawable.ic_media_previous, "Previous", previousIntent))
+                .addAction(new NotificationCompat.Action(mediaPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                        mediaPlaying ? "Pause" : "Play", playIntent))
+                .addAction(new NotificationCompat.Action(android.R.drawable.ic_media_next, "Next", nextIntent))
+                .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
+                        .setMediaSession(mediaSession.getSessionToken())
+                        .setShowActionsInCompactView(0, 1, 2))
+                .build();
+        notificationManager.notify(MEDIA_NOTIFICATION_ID, notification);
+    }
+
+    private PendingIntent mediaActionIntent(String action, int requestCode) {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.setAction("com.msmimusic.player.MEDIA_" + action);
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(this, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private class AndroidMediaBridge {
+        @JavascriptInterface public void updateMetadata(String title, String artist, String album, String artworkUrl) {
+            mainHandler.post(() -> {
+                mediaTitle = title == null ? "MSMI MUSIC" : title;
+                mediaArtist = artist == null ? "Unknown Artist" : artist;
+                mediaAlbum = album == null ? "MSMI MUSIC" : album;
+                updateMediaNotification();
+            });
+        }
+        @JavascriptInterface public void updatePlayback(boolean playing, double position, double duration) {
+            mainHandler.post(() -> {
+                mediaPlaying = playing;
+                updateMediaNotification();
+            });
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleMediaIntent(intent);
+    }
+
+    private void handleMediaIntent(Intent intent) {
+        if (intent == null || intent.getAction() == null) return;
+        switch (intent.getAction()) {
+            case "com.msmimusic.player.MEDIA_PREVIOUS": runPlayerCommand("previousTrack"); break;
+            case "com.msmimusic.player.MEDIA_NEXT": runPlayerCommand("nextTrack"); break;
+            case "com.msmimusic.player.MEDIA_TOGGLE": runPlayerCommand("togglePlay"); break;
+            default: break;
+        }
     }
 
     private void installLocalLogoFallback(WebView view) {
@@ -423,6 +572,11 @@ public class MainActivity extends Activity {
             webView.setWebViewClient(null);
             webView.destroy();
             webView = null;
+        }
+        if (mediaSession != null) {
+            mediaSession.setActive(false);
+            mediaSession.release();
+            mediaSession = null;
         }
         super.onDestroy();
     }
