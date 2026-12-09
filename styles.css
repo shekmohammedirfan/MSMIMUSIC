@@ -3725,3 +3725,18 @@ body.expanded-player-open { overflow:hidden; }
 .danger-action { color:#ff9caa !important; border-color:#ff738a44 !important; }
 @media(max-width:700px) { .admin-upload-fields { grid-template-columns:1fr; } .admin-upload-panel,.admin-uploaded-library { padding:13px; } .album-vinyl-stage { border-radius:12px; } }
 @media(prefers-reduced-motion:reduce) { .album-vinyl.is-spinning { animation:none; } .album-image-card:hover { transform:none; } }
+
+
+/* Subtle playback motion: GPU transforms only, no layout-heavy animation. */
+.track-row.playing { animation:msmiTrackGlow 3.2s ease-in-out infinite; }
+.track-row.playing .track-name strong::after {
+  content:""; display:inline-block; width:13px; height:12px; margin-left:9px; vertical-align:-2px;
+  background:linear-gradient(to top,#d7b5ff 0 100%) 0 100%/2px 45% no-repeat,
+    linear-gradient(to top,#d7b5ff 0 100%) 4px 100%/2px 85% no-repeat,
+    linear-gradient(to top,#d7b5ff 0 100%) 8px 100%/2px 60% no-repeat,
+    linear-gradient(to top,#d7b5ff 0 100%) 12px 100%/2px 95% no-repeat;
+  animation:msmiEqualizer .72s ease-in-out infinite alternate;
+}
+@keyframes msmiEqualizer { from { transform:scaleY(.48); opacity:.65; } to { transform:scaleY(1); opacity:1; } }
+@keyframes msmiTrackGlow { 0%,100% { box-shadow:inset 3px 0 var(--purple-bright); } 50% { box-shadow:inset 3px 0 #e17ad9,0 0 18px #9b5cff10; } }
+@media(prefers-reduced-motion:reduce) { .track-row.playing,.track-row.playing .track-name strong::after { animation:none !important; } }
