@@ -67,6 +67,8 @@
   let offlineStatusPromise = null;
   let metadataReadCount = 0;
   let metadataReadTotal = 0;
+  let backgroundRefreshBusy = false;
+  let lastBackgroundRefreshAt = 0;
   const OFFLINE_DB = "MSMIMusicOffline";
   const OFFLINE_STORE = "audio";
   let offlineDBPromise = null;
@@ -128,7 +130,8 @@
     balanced: { label: "Balanced", bass: 1.2, mids: 0.4, treble: 1.1 },
     bass: { label: "Bass boost", bass: 3.2, mids: 0.2, treble: 0.8 },
     vocal: { label: "Vocal clarity", bass: -0.8, mids: 2.1, treble: 1.2 },
-    bright: { label: "Bright", bass: 0.2, mids: 0.8, treble: 2.2 }
+    bright: { label: "Bright", bass: 0.2, mids: 0.8, treble: 2.2 },
+    studio: { label: "Studio detail", bass: 1.0, mids: 0.8, treble: 1.4 }
   };
 
   function setAudioPreset(name, notify = false) {
@@ -237,14 +240,43 @@
   }
 
   function githubRawFileURL(track) {
+    if (track?.storagePath) return null;
     const safePath = String(track?.path || "").split("/").map(encodeURIComponent).join("/");
     return raw + safePath;
   }
 
   function cdnFileURL(track) {
+    if (track?.storagePath) return null;
     const safeBranch = encodeURIComponent(branch);
     const safePath = String(track?.path || "").split("/").map(encodeURIComponent).join("/");
     return `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${safeBranch}/${safePath}`;
+  }
+
+  function uploadedSongToTrack(row) {
+    const audioURL = supabase.storage.from("msmi-music").getPublicUrl(row.storage_path).data.publicUrl;
+    const artworkURL = row.artwork_path ? supabase.storage.from("msmi-music").getPublicUrl(row.artwork_path).data.publicUrl : "";
+    const filename = String(row.storage_path || "").split("/").pop() || row.title || "MSMI Upload";
+    return {
+      id: "uploaded-" + row.id, filename, size: Number(row.file_size || 0), sha: "",
+      path: "uploaded:" + row.id, url: audioURL, storagePath: row.storage_path,
+      artworkPath: row.artwork_path || "", uploadedSongId: row.id,
+      name: row.title || filenameTitle(filename), artist: row.artist || "Unknown Artist",
+      album: row.album || "MSMI Uploads", year: "", trackNumber: "", genre: "",
+      format: filename.split(".").pop().toUpperCase(), art: artworkURL,
+      metadataLoaded: true, metadataCached: true, source: "supabase"
+    };
+  }
+
+  async function fetchUploadedSongRows() {
+    if (!supabase || !profile.id) return [];
+    const result = await supabase.from("music_uploaded_songs")
+      .select("id, storage_path, artwork_path, title, artist, album, mime_type, file_size, created_at")
+      .order("created_at", { ascending: false });
+    if (result.error) {
+      if (result.error.code !== "42P01") console.warn("Uploaded music library is unavailable:", result.error.message);
+      return [];
+    }
+    return result.data || [];
   }
 
   function filenameTitle(filename) {
@@ -699,7 +731,8 @@
         }
       }
 
-      if (!files.length) throw new Error("No playable songs were found in the MSMI_SONG folder.");
+      const uploadedRows = await fetchUploadedSongRows();
+      if (!files.length && !uploadedRows.length) throw new Error("No playable songs were found in the music library.");
 
       tracks = files.map((file, index) => {
         const filename = file.path.split("/").pop();
@@ -722,6 +755,8 @@
           metadataLoaded: false
         };
       });
+
+      uploadedRows.forEach(row => tracks.push(uploadedSongToTrack(row)));
 
       restorePlaybackState();
       renderTracks(tracks);
@@ -749,13 +784,14 @@
       renderCurrentView();
 
       // Metadata loads in parallel batches after playable songs are displayed.
-      if (uncached.length) {
+      const githubUncached = uncached.filter(track => !track.storagePath);
+      if (githubUncached.length) {
         const available = await loadTagReader();
         if (available && !skipMetadataScan) {
           const batchSize = 12;
-          for (let i = 0; i < uncached.length; i += batchSize) {
+          for (let i = 0; i < githubUncached.length; i += batchSize) {
             if (skipMetadataScan) break;
-            const batch = uncached.slice(i, i + batchSize);
+            const batch = githubUncached.slice(i, i + batchSize);
             await Promise.all(batch.map(async track => {
               await readMetadata(track, null);
               metadataReadCount++;
