@@ -4087,3 +4087,186 @@ body.expanded-player-open { overflow:hidden; }
   .hero.is-playing .hero-bottom-glow,
   .hero.is-playing .hero-ring { animation:none !important; }
 }
+
+
+/* Discover: prevent Recently Played / Quick Picks card collisions */
+.discover-section {
+  min-width:0;
+  width:100%;
+  margin:0 0 clamp(24px,3vw,38px);
+  clear:both;
+}
+.discover-section-heading {
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 16px;
+  margin:0 0 16px;
+}
+.discover-section-heading > div { min-width:0; }
+.discover-section-heading h2 {
+  line-height:1.2;
+  overflow-wrap:anywhere;
+}
+.discover-section-heading > span {
+  flex:0 0 auto;
+  line-height:1.4;
+}
+.discover-track-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,168px),1fr));
+  align-items:stretch;
+  gap:16px;
+  width:100%;
+  min-width:0;
+}
+.discover-track-card {
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:flex-start;
+  gap:0;
+  min-width:0;
+  min-height:0;
+  height:100%;
+  padding:12px;
+  overflow:hidden;
+  text-align:left;
+  isolation:isolate;
+  -webkit-tap-highlight-color:transparent;
+}
+.discover-track-card .discover-track-art {
+  flex:0 0 auto;
+  width:100%;
+  min-width:0;
+  aspect-ratio:1 / 1;
+  margin:0 0 12px;
+  overflow:hidden;
+  border-radius:12px;
+}
+.discover-track-art img {
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  transition:transform .35s ease,filter .25s ease;
+}
+.discover-track-meta {
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:flex-start;
+  gap:5px;
+  width:100%;
+  min-width:0;
+  min-height:58px;
+  overflow:hidden;
+}
+.discover-track-meta strong {
+  display:-webkit-box;
+  width:100%;
+  min-width:0;
+  margin:0;
+  overflow:hidden;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.35;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+}
+.discover-track-meta small {
+  display:-webkit-box;
+  width:100%;
+  min-width:0;
+  overflow:hidden;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.35;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+}
+.discover-track-meta .offline-track-status {
+  display:inline-flex;
+  align-self:flex-start;
+  max-width:100%;
+  min-width:0;
+  margin:3px 0 0;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.3;
+}
+.discover-track-art i {
+  z-index:2;
+  right:10px;
+  bottom:10px;
+  width:42px;
+  height:42px;
+  border:1px solid #ffffff55;
+  box-shadow:0 7px 22px #0009,0 0 18px #a855f788;
+  background:linear-gradient(145deg,#c084fc,#7c3aed);
+  font-size:15px;
+  font-style:normal;
+  opacity:0;
+  transform:scale(.78) translateY(6px);
+  transition:opacity .2s ease,transform .2s ease;
+  pointer-events:none;
+}
+.discover-track-card:hover .discover-track-art i,
+.discover-track-card:focus-visible .discover-track-art i,
+.discover-track-card:active .discover-track-art i {
+  opacity:1;
+  transform:scale(1) translateY(0);
+}
+.discover-track-card:hover .discover-track-art img,
+.discover-track-card:focus-visible .discover-track-art img {
+  transform:scale(1.06);
+  filter:brightness(.72);
+}
+.discover-track-card:focus-visible {
+  outline:2px solid #c084fc;
+  outline-offset:3px;
+}
+@media(hover:none), (pointer:coarse) {
+  .discover-track-art i {
+    opacity:1;
+    transform:none;
+    width:38px;
+    height:38px;
+  }
+  .discover-track-card:active .discover-track-art i {
+    transform:scale(.9);
+    filter:brightness(1.15);
+  }
+}
+.discover-list-view .discover-track-grid { gap:9px; }
+.discover-list-view .discover-track-card {
+  display:grid;
+  grid-template-columns:58px minmax(0,1fr);
+  grid-template-rows:1fr;
+  gap:12px;
+  min-height:82px;
+  height:auto;
+  padding:10px 13px;
+}
+.discover-list-view .discover-track-card .discover-track-art {
+  width:58px;
+  height:58px;
+  margin:0;
+}
+.discover-list-view .discover-track-meta { min-height:0; justify-content:center; }
+@media(max-width:420px) {
+  .discover-track-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:11px;
+  }
+  .discover-track-card { padding:9px; border-radius:13px; }
+  .discover-track-card .discover-track-art { margin-bottom:9px; }
+  .discover-track-meta { min-height:62px; }
+  .discover-track-art i { right:7px; bottom:7px; width:34px; height:34px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .discover-track-art img,.discover-track-art i { transition:none !important; }
+}
