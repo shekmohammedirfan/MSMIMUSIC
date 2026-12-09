@@ -1264,7 +1264,7 @@
 
     const coverBox = $("#now-disc-cover");
     $("#now-disc")?.classList.toggle("disc-playing", !audio.paused);
-    $("#expanded-art-wrap")?.classList.toggle("is-spinning", !audio.paused);
+    // Keep the full-screen album artwork stationary while audio plays.
 
     if (coverBox) {
       coverBox.innerHTML = track.art
