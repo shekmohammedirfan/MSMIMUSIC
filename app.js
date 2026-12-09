@@ -648,6 +648,7 @@
 
       // Six parallel metadata reads instead of three.
       for (let i = 0; i < uncached.length; i += 6) {
+        if (skipMetadataScan) break;
         const batch = uncached.slice(i, i + 6);
 
         await Promise.all(batch.map(async track => {
