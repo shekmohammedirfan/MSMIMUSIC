@@ -139,6 +139,19 @@
               required
             >
 
+            <div id="auth-access-code-wrap" class="auth-access-code-wrap">
+              <label for="auth-access-code">COMMON ACCESS CODE</label>
+              <input
+                id="auth-access-code"
+                type="password"
+                placeholder="Enter the code supplied by admin"
+                autocomplete="one-time-code"
+                minlength="8"
+                maxlength="128"
+              >
+              <small>Required only when requesting a new account.</small>
+            </div>
+
             <div
               id="auth-confirm-wrap"
               class="auth-confirm-wrap"
@@ -246,6 +259,10 @@
     $("auth-confirm-wrap").style.display =
       register ? "block" : "none";
 
+    $("auth-access-code-wrap").style.display =
+      register ? "block" : "none";
+    $("auth-access-code").required = register;
+
     $("auth-switch-text").textContent = register
       ? "Already have an account?"
       : "Don't have an account?";
@@ -262,6 +279,7 @@
 
     $("auth-password").value = "";
     $("auth-confirm").value = "";
+    $("auth-access-code").value = "";
 
     message("");
   }
@@ -401,7 +419,25 @@
      REGISTRATION
   ======================================================== */
 
-  async function registerUser(username, password) {
+  async function registerUser(username, password, accessCode) {
+    // Verify the shared code through a server-side Supabase RPC.
+    // The common code is never embedded in public JavaScript or stored client-side.
+    const { data: codeIsValid, error: codeError } = await supabase.rpc(
+      "msmimusic_validate_registration_code",
+      { p_code: accessCode }
+    );
+
+    if (codeError) {
+      throw new Error(
+        codeError.message ||
+        "Registration code verification is unavailable. Ask the admin to run the registration-code SQL migration."
+      );
+    }
+
+    if (codeIsValid !== true) {
+      throw new Error("The common access code is incorrect or disabled. Contact the MSMI MUSIC admin.");
+    }
+
     const email = usernameEmail(username);
 
     const { data, error } = await supabase.auth.signUp({
@@ -434,6 +470,7 @@
 
     $("auth-password").value = "";
     $("auth-confirm").value = "";
+    $("auth-access-code").value = "";
   }
 
   /* ========================================================
@@ -484,6 +521,7 @@
       const username = $("auth-username").value.trim();
       const password = $("auth-password").value;
       const confirm = $("auth-confirm").value;
+      const accessCode = $("auth-access-code").value.trim();
 
       // Username validation.
       if (!/^[a-zA-Z0-9_]{3,24}$/.test(username)) {
@@ -503,6 +541,12 @@
         return;
       }
 
+      // Common code is required for new account requests only.
+      if (mode === "register" && accessCode.length < 8) {
+        message("Enter the current common access code supplied by the admin.", "error");
+        return;
+      }
+
       // Registration confirmation.
       if (mode === "register" && password !== confirm) {
         message(
@@ -519,7 +563,7 @@
 
       try {
         if (mode === "register") {
-          await registerUser(username, password);
+          await registerUser(username, password, accessCode);
         } else {
           await loginUser(username, password);
         }
