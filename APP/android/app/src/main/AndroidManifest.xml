@@ -17,7 +17,7 @@
 
         <receiver
             android:name=".MusicPlayerWidgetProvider"
-            android:exported="false">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.msmimusic.player.WIDGET_PLAY" />
