@@ -1146,6 +1146,13 @@
                 </select>
                 <small id="audio-quality-status">Balanced EQ · source file is unchanged</small>
               </div>
+              <section class="expanded-playlist-panel" aria-label="Current playlist">
+                <div class="expanded-playlist-heading">
+                  <div><span class="eyebrow">FROM THIS COLLECTION</span><h2 id="expanded-playlist-title">Playlist songs</h2><small id="expanded-playlist-count">0 songs</small></div>
+                  <button type="button" id="expanded-playlist-playall" class="expanded-playall-button">▶ PLAY ALL</button>
+                </div>
+                <div id="expanded-playlist-list" class="expanded-playlist-list"></div>
+              </section>
             </div>
             <aside class="expanded-queue">
               <div class="queue-heading"><div><span class="eyebrow">UP NEXT</span><h2>Play queue</h2></div><span id="expanded-queue-count">0 songs</span></div>
@@ -2176,6 +2183,7 @@
     const player = $("#expanded-player"), list = $("#expanded-queue-list");
     if (!list || player?.classList.contains("hidden")) return;
     const queue = queueIndexes();
+    renderExpandedPlaylist();
     setText("#expanded-queue-count", `${queue.length} songs`);
     list.innerHTML = queue.map((index, position) => {
       const track = tracks[index];
@@ -2194,6 +2202,28 @@
         </div>
       `;
     }).join("") || '<p class="queue-empty">Your queue is empty.</p>';
+  }
+
+  function renderExpandedPlaylist() {
+    const player = $("#expanded-player"), list = $("#expanded-playlist-list");
+    if (!list || player?.classList.contains("hidden")) return;
+    const queue = queueIndexes();
+    setText("#expanded-playlist-title", activeQueueSource?.name || "All Music");
+    setText("#expanded-playlist-count", `${queue.length} songs in this playlist`);
+    const playAll = $("#expanded-playlist-playall");
+    if (playAll) playAll.disabled = queue.length === 0;
+    list.innerHTML = queue.map((index, position) => {
+      const track = tracks[index];
+      if (!track) return "";
+      return `
+        <button type="button" class="expanded-playlist-song ${index === currentIndex ? "is-current" : ""}" data-expanded-playlist-song="${index}">
+          <span class="expanded-playlist-number">${String(position + 1).padStart(2,"0")}</span>
+          ${cover(track, "expanded-playlist-cover")}
+          <span class="expanded-playlist-copy"><strong>${escapeHTML(track.name)}</strong><small>${escapeHTML(track.artist)}</small></span>
+          <span class="expanded-playlist-state">${index === currentIndex ? "♫ NOW PLAYING" : "▶"}</span>
+        </button>
+      `;
+    }).join("") || '<p class="queue-empty">No songs in this playlist.</p>';
   }
 
   /* ========================================================
@@ -3898,6 +3928,13 @@
         openExpandedPlayer();
       }
       if (target.closest("#expanded-close")) closeExpandedPlayer();
+      if (target.closest("#expanded-playlist-playall")) {
+        const queue = queueIndexes();
+        if (queue.length) await playTrack(queue[0]);
+        return;
+      }
+      const playlistSong = target.closest("[data-expanded-playlist-song]");
+      if (playlistSong) { await playTrack(Number(playlistSong.dataset.expandedPlaylistSong)); return; }
       if (target.closest("#expanded-open-source")) { if (currentIndex >= 0) await openSongSource(currentIndex); return; }
       if (target.closest("#expanded-play")) togglePlay();
       if (target.closest("#expanded-next")) nextTrack();
