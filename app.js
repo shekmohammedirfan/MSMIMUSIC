@@ -43,6 +43,7 @@
   let repeat = 0;
   let scanning = false;
   let metadataPromise = null;
+  let metadataDBPromise = null;
   let activeFilter = "all";
   let currentAdminTab = "accounts";
   let lastPlaybackSave = 0;
@@ -202,6 +203,22 @@
 
   async function readMetadata(track) {
     try {
+      const cached = await getCachedMetadata(track);
+      if (cached) {
+        Object.assign(track, {
+          name: cached.name || track.name,
+          artist: cached.artist || "Unknown Artist",
+          album: cached.album || "Unknown Album",
+          year: cached.year || "",
+          trackNumber: cached.trackNumber || "",
+          genre: cached.genre || "",
+          art: cached.art || "",
+          metadataLoaded: true,
+          metadataCached: true
+        });
+        return track;
+      }
+
       // Read the first 4 MB first. ID3v2 tags normally live here.
       const partialResponse = await fetch(track.url, {
         headers: { Range: "bytes=0-4194303" },
@@ -271,6 +288,7 @@
       track.metadataError = error.message;
     }
 
+    if (track.metadataLoaded) await saveCachedMetadata(track);
     return track;
   }
 
@@ -313,6 +331,7 @@
           id: index,
           filename,
           size: Number(file.size || 0),
+          sha: file.sha || "",
           path: file.path,
           url: fileURL(file.path),
           name: filenameTitle(filename),
@@ -345,9 +364,23 @@
       let completed = 0;
       const total = tracks.length;
 
+      // Load previous metadata from the browser cache first. Only uncached
+      // tracks request their ID3 tags over the network.
+      const uncached = [];
+      for (const track of tracks) {
+        const cached = await getCachedMetadata(track);
+        if (cached) {
+          Object.assign(track, cached, { metadataLoaded: true, metadataCached: true });
+        } else {
+          uncached.push(track);
+        }
+      }
+
+      renderCurrentView();
+
       // Six parallel metadata reads instead of three.
-      for (let i = 0; i < tracks.length; i += 6) {
-        const batch = tracks.slice(i, i + 6);
+      for (let i = 0; i < uncached.length; i += 6) {
+        const batch = uncached.slice(i, i + 6);
 
         await Promise.all(batch.map(async track => {
           await readMetadata(track);
@@ -370,7 +403,8 @@
 
       setText("#connection-status", "MUSIC LIBRARY READY");
 
-      toast(`Loaded ${tracks.length} songs and ${getAlbums().length} albums`);
+      const cachedCount = tracks.filter(track => track.metadataCached).length;
+      toast(`Loaded ${tracks.length} songs · ${cachedCount} from cache`);
 
       console.log("MSMI MUSIC scan:", {
         songs: tracks.length,
@@ -504,7 +538,9 @@
         ["albums", "▣", "Albums"],
         ["artists", "♬", "Artists"],
         ["playlists", "▤", "My Playlists"],
-        ["community", "◎", "Shared Playlists"]
+        ["community", "◎", "Shared Playlists"],
+        ["request", "✉", "Request Song"],
+        ["feedback", "✧", "Feedback"]
       ];
 
       items.forEach(([view, icon, label]) => {
@@ -1249,16 +1285,39 @@
   }
 
   /* ========================================================
-     SONG REQUESTS
+     SONG REQUESTS + USER FEEDBACK
   ======================================================== */
 
-  async function sendSongRequest(track) {
-    const name = track ? track.name : prompt("Enter the song name:");
-    if (!name) return;
+  function sendSongRequest(track = null) {
+    showModal(`
+      <div class="eyebrow">MUSIC REQUEST</div>
+      <h2>Request a song</h2>
+      <p>Tell the MSMI MUSIC admin which song you want added to the library.</p>
+      <form id="song-request-form" class="msmi-form">
+        <label for="song-request-name">SONG NAME</label>
+        <input id="song-request-name" name="song_name" required maxlength="160"
+          value="${escapeHTML(track?.name || "")}" placeholder="Enter song name">
+        <label for="song-request-artist">ARTIST</label>
+        <input id="song-request-artist" name="artist_name" maxlength="160"
+          value="${escapeHTML(track?.artist === "Unknown Artist" ? "" : track?.artist || "")}"
+          placeholder="Artist name (optional)">
+        <label for="song-request-message">MESSAGE TO ADMIN</label>
+        <textarea id="song-request-message" name="message" rows="3" maxlength="1000"
+          placeholder="Album name, language, version, or any details (optional)"></textarea>
+        <button class="primary-button msmi-form-submit" type="submit">SEND SONG REQUEST</button>
+      </form>
+    `);
+    $("#song-request-name")?.focus();
+  }
 
-    const artist = track
-      ? track.artist
-      : (prompt("Enter artist name (optional):") || "");
+  async function submitSongRequestForm(form) {
+    const name = form.querySelector('[name="song_name"]')?.value.trim();
+    const artist = form.querySelector('[name="artist_name"]')?.value.trim() || "";
+    const note = form.querySelector('[name="message"]')?.value.trim() || "";
+    if (!name) { toast("Enter the song name."); return; }
+
+    const button = form.querySelector('[type="submit"]');
+    if (button) { button.disabled = true; button.textContent = "SENDING..."; }
 
     const { error } = await supabase
       .from("music_song_requests")
@@ -1267,56 +1326,172 @@
         username: profile.username,
         song_name: name,
         artist_name: artist,
+        message: note,
         status: "pending"
       });
 
     if (error) {
       console.error(error);
       toast("Request failed: " + error.message);
+      if (button) { button.disabled = false; button.textContent = "SEND SONG REQUEST"; }
       return;
     }
 
     closeModal();
-    toast("Your song request was sent to the admin.");
+    toast("Song request sent to the admin.");
   }
+
+  function renderSongRequestView() {
+    const container = $("#track-list");
+    if (!container) return;
+    container.innerHTML = `
+      <div class="feedback-page">
+        <div class="eyebrow">YOUR MUSIC. YOUR REQUEST.</div>
+        <h2>Request a song</h2>
+        <p>Can't find a track? Send the admin its name, artist and any useful details.</p>
+        <button class="primary-button" data-open-song-request>＋ CREATE SONG REQUEST</button>
+        <div class="request-tip"><strong>Tip</strong><span>Include the movie or album name and the exact version to help the admin find the correct track.</span></div>
+      </div>
+    `;
+    setText("#track-count", "REQUEST");
+  }
+
+  async function submitFeedbackForm(form) {
+    const subject = form.querySelector('[name="subject"]')?.value.trim() || "";
+    const category = form.querySelector('[name="category"]')?.value || "general";
+    const rating = Number(form.querySelector('[name="rating"]')?.value || 5);
+    const messageText = form.querySelector('[name="message"]')?.value.trim() || "";
+
+    if (messageText.length < 8) {
+      toast("Please enter at least 8 characters of feedback.");
+      return;
+    }
+
+    const button = form.querySelector('[type="submit"]');
+    if (button) { button.disabled = true; button.textContent = "SENDING..."; }
+
+    const { error } = await supabase
+      .from("music_feedback")
+      .insert({
+        user_id: profile.id,
+        username: profile.username,
+        category,
+        rating: Math.min(5, Math.max(1, rating)),
+        subject,
+        message: messageText,
+        status: "new"
+      });
+
+    if (error) {
+      console.error(error);
+      toast("Feedback could not be sent: " + error.message);
+      if (button) { button.disabled = false; button.textContent = "SEND FEEDBACK"; }
+      return;
+    }
+
+    form.reset();
+    if (form.querySelector('[name="rating"]')) form.querySelector('[name="rating"]').value = "5";
+    toast("Thank you. Your feedback was sent to the admin.");
+    await renderFeedbackView();
+  }
+
+  async function renderFeedbackView() {
+    const container = $("#track-list");
+    if (!container) return;
+    container.innerHTML = `
+      <section class="feedback-page">
+        <div class="eyebrow">HELP US IMPROVE</div>
+        <h2>Feedback & support</h2>
+        <p>Report a problem, suggest a feature, or tell us how your listening experience can improve.</p>
+        <form id="music-feedback-form" class="msmi-form feedback-form">
+          <label for="feedback-category">CATEGORY</label>
+          <select id="feedback-category" name="category">
+            <option value="general">General feedback</option>
+            <option value="bug">Report a bug</option>
+            <option value="music">Music / audio quality</option>
+            <option value="feature">Feature suggestion</option>
+            <option value="account">Account / login</option>
+            <option value="playlist">Playlist issue</option>
+          </select>
+          <div class="feedback-form-row">
+            <div><label for="feedback-subject">SUBJECT</label><input id="feedback-subject" name="subject" maxlength="140" placeholder="Short title (optional)"></div>
+            <div><label for="feedback-rating">YOUR RATING</label><select id="feedback-rating" name="rating"><option value="5">★★★★★ Excellent</option><option value="4">★★★★☆ Good</option><option value="3">★★★☆☆ Okay</option><option value="2">★★☆☆☆ Poor</option><option value="1">★☆☆☆☆ Bad</option></select></div>
+          </div>
+          <label for="feedback-message">YOUR FEEDBACK</label>
+          <textarea id="feedback-message" name="message" required minlength="8" maxlength="2000" rows="5" placeholder="Describe your experience or suggestion..."></textarea>
+          <button class="primary-button msmi-form-submit" type="submit">SEND FEEDBACK</button>
+        </form>
+        <div class="feedback-history">
+          <h3>Your previous feedback</h3>
+          <div id="my-feedback-list" class="feedback-history-list"><p>Loading your feedback...</p></div>
+        </div>
+      </section>
+    `;
+
+    const { data, error } = await supabase
+      .from("music_feedback")
+      .select("id, category, rating, subject, message, status, created_at, admin_reply")
+      .eq("user_id", profile.id)
+      .order("created_at", { ascending: false })
+      .limit(10);
+
+    const list = $("#my-feedback-list");
+    if (!list) return;
+    if (error) {
+      list.innerHTML = `<p class="feedback-error">Feedback history is unavailable. Run the latest SQL migration in Supabase.</p>`;
+      return;
+    }
+
+    list.innerHTML = (data || []).map(item => `
+      <article class="feedback-history-card">
+        <div><strong>${escapeHTML(item.subject || item.category || "Feedback")}</strong><span class="admin-request-status ${escapeHTML(item.status)}">${escapeHTML(item.status)}</span></div>
+        <p>${escapeHTML(item.message)}</p>
+        ${item.admin_reply ? `<small>Admin reply: ${escapeHTML(item.admin_reply)}</small>` : ""}
+      </article>
+    `).join("") || '<p class="queue-empty">You have not sent feedback yet.</p>';
+    setText("#track-count", String(data?.length || 0));
+  }
+
+
 
   async function renderAdminRequests() {
     if (!isAdmin) { toast("Admin access required."); return; }
     const container = $("#track-list");
     if (!container) return;
 
+    const allowedTabs = ["accounts", "users", "songs", "feedback"];
+    if (!allowedTabs.includes(currentAdminTab)) currentAdminTab = "accounts";
+
     container.innerHTML = `
       <div class="admin-panel-head">
         <div>
           <div class="eyebrow">ADMIN CONTROL PANEL</div>
-          <h2>Requests & approvals</h2>
+          <h2>MSMI Music management</h2>
           <p class="admin-owner-label">Logged in as ${escapeHTML(profile.username)} · ADMIN</p>
         </div>
         <span class="admin-panel-mark">MSMI ADMIN</span>
       </div>
-      <div class="admin-tabs">
+      <div class="admin-tabs admin-tabs-extended">
         <button class="admin-tab ${currentAdminTab === "accounts" ? "active" : ""}" data-admin-tab="accounts">Account requests</button>
+        <button class="admin-tab ${currentAdminTab === "users" ? "active" : ""}" data-admin-tab="users">Users</button>
         <button class="admin-tab ${currentAdminTab === "songs" ? "active" : ""}" data-admin-tab="songs">Song requests</button>
+        <button class="admin-tab ${currentAdminTab === "feedback" ? "active" : ""}" data-admin-tab="feedback">Feedback</button>
       </div>
       <div id="admin-request-content" class="admin-request-list">
-        <div class="loading-state"><div class="loader"></div><p>Loading requests...</p></div>
+        <div class="loading-state"><div class="loader"></div><p>Loading management data...</p></div>
       </div>`;
 
     const content = $("#admin-request-content");
+
     if (currentAdminTab === "accounts") {
       const { data, error } = await supabase
         .from("profiles")
         .select("id, username, role, status")
-        .eq("status", "pending");
+        .eq("status", "pending")
+        .order("username", { ascending: true });
 
       if (error) {
-        content.innerHTML = `
-          <div class="admin-empty-state">
-            <h3>Account requests could not be loaded</h3>
-            <p>${escapeHTML(error.message)}</p>
-            <small>Run <strong>supabase_admin_approval.sql</strong> in Supabase SQL Editor to enable safe admin review of pending profiles.</small>
-          </div>`;
-        setText("#track-count", "—");
+        content.innerHTML = `<div class="admin-empty-state"><h3>Account requests unavailable</h3><p>${escapeHTML(error.message)}</p><small>Check the profiles table and admin SELECT policy in Supabase.</small></div>`;
         return;
       }
 
@@ -1333,43 +1508,109 @@
             <button class="reject-action" data-account-status="${escapeHTML(request.id)}" data-status="rejected">✕ Reject</button>
           </div>
         </article>`
-      ).join("") || `
-        <div class="admin-empty-state">
-          <div class="admin-empty-icon">✓</div>
-          <h3>You're all caught up</h3>
-          <p>There are no pending account requests.</p>
+      ).join("") || '<div class="admin-empty-state"><div class="admin-empty-icon">✓</div><h3>All caught up</h3><p>No pending registration requests.</p></div>';
+      setText("#track-count", String(data?.length || 0));
+      return;
+    }
+
+    if (currentAdminTab === "users") {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, username, role, status")
+        .order("username", { ascending: true });
+
+      if (error) {
+        content.innerHTML = `<div class="admin-empty-state"><h3>User list unavailable</h3><p>${escapeHTML(error.message)}</p><small>Run the latest SQL migration and ensure the admin profile SELECT policy is active.</small></div>`;
+        return;
+      }
+
+      content.innerHTML = `
+        <div class="admin-users-summary"><strong>${(data || []).length}</strong><span>registered accounts</span><input id="admin-user-search" type="search" placeholder="Search users..."></div>
+        <div class="admin-user-list">
+          ${(data || []).map(user => {
+            const isAdminAccount = user.role === "admin";
+            const isSelf = user.id === profile.id;
+            const canManage = !isAdminAccount && !isSelf && ["approved", "blocked"].includes(user.status);
+            const blocked = user.status === "blocked";
+            return `
+              <article class="admin-user-card" data-user-search-text="${escapeHTML((user.username || "").toLowerCase())}">
+                <div class="admin-user-avatar">${escapeHTML((user.username || "U").slice(0,1).toUpperCase())}</div>
+                <div class="admin-user-copy">
+                  <strong>${escapeHTML(user.username || "Unknown user")}</strong>
+                  <small>${isAdminAccount ? "ADMIN ACCOUNT" : "MEMBER"} · ID ${escapeHTML(String(user.id).slice(0,8))}…</small>
+                  <span class="admin-request-status ${escapeHTML(user.status)}">${escapeHTML(user.status)}</span>
+                </div>
+                <div class="admin-user-actions">
+                  ${canManage
+                    ? blocked
+                      ? `<button class="approve-action" data-user-status="${escapeHTML(user.id)}" data-status="approved">UNBLOCK</button>`
+                      : `<button class="reject-action" data-user-status="${escapeHTML(user.id)}" data-status="blocked">BLOCK</button>`
+                    : `<span class="admin-user-protected">${isSelf ? "YOU" : isAdminAccount ? "PROTECTED" : "NO ACTION"}</span>`}
+                </div>
+              </article>`;
+          }).join("")}
         </div>`;
       setText("#track-count", String(data?.length || 0));
       return;
     }
 
+    if (currentAdminTab === "songs") {
+      const { data, error } = await supabase
+        .from("music_song_requests")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        content.innerHTML = `<div class="admin-empty-state"><h3>Song requests unavailable</h3><p>${escapeHTML(error.message)}</p></div>`;
+        return;
+      }
+
+      content.innerHTML = (data || []).map(request => `
+        <article class="admin-request-card">
+          <div class="admin-request-copy">
+            <span class="admin-request-status ${escapeHTML(request.status)}">${escapeHTML(request.status)}</span>
+            <strong>${escapeHTML(request.song_name)}</strong>
+            <p>${escapeHTML(request.artist_name || "Artist not specified")}</p>
+            <small>Requested by ${escapeHTML(request.username)}</small>
+            ${request.message ? `<p class="request-message"><strong>User message:</strong> ${escapeHTML(request.message)}</p>` : ""}
+          </div>
+          <div class="admin-request-actions">
+            ${request.status === "pending" ? `
+              <button class="approve-action" data-request-status="${escapeHTML(request.id)}" data-status="approved">✓ Accept</button>
+              <button class="reject-action" data-request-status="${escapeHTML(request.id)}" data-status="rejected">✕ Reject</button>
+            ` : ""}
+            <button data-request-create="${escapeHTML(request.id)}">Create official playlist</button>
+          </div>
+        </article>`
+      ).join("") || '<div class="admin-empty-state"><h3>No song requests</h3><p>User song requests will appear here.</p></div>';
+      setText("#track-count", String(data?.length || 0));
+      return;
+    }
+
     const { data, error } = await supabase
-      .from("music_song_requests")
+      .from("music_feedback")
       .select("*")
       .order("created_at", { ascending: false });
 
     if (error) {
-      content.innerHTML = `<div class="admin-empty-state"><h3>Song requests unavailable</h3><p>${escapeHTML(error.message)}</p></div>`;
+      content.innerHTML = `<div class="admin-empty-state"><h3>Feedback unavailable</h3><p>${escapeHTML(error.message)}</p><small>Run the latest SQL migration to create the music_feedback table.</small></div>`;
       return;
     }
 
-    content.innerHTML = (data || []).map(request => `
-      <article class="admin-request-card">
-        <div class="admin-request-copy">
-          <span class="admin-request-status ${escapeHTML(request.status)}">${escapeHTML(request.status)}</span>
-          <strong>${escapeHTML(request.song_name)}</strong>
-          <p>${escapeHTML(request.artist_name || "Artist not specified")}</p>
-          <small>Requested by ${escapeHTML(request.username)}</small>
+    content.innerHTML = (data || []).map(item => `
+      <article class="admin-feedback-card">
+        <div class="admin-feedback-head">
+          <div><strong>${escapeHTML(item.subject || "User feedback")}</strong><small>From ${escapeHTML(item.username || "User")} · ${escapeHTML(item.category)}</small></div>
+          <span class="admin-request-status ${escapeHTML(item.status)}">${escapeHTML(item.status)}</span>
         </div>
-        <div class="admin-request-actions">
-          ${request.status === "pending" ? `
-            <button class="approve-action" data-request-status="${escapeHTML(request.id)}" data-status="approved">✓ Accept</button>
-            <button class="reject-action" data-request-status="${escapeHTML(request.id)}" data-status="rejected">✕ Reject</button>
-          ` : ""}
-          <button data-request-create="${escapeHTML(request.id)}">Create official playlist</button>
+        <div class="admin-feedback-rating">${"★".repeat(Math.min(5,Math.max(1,Number(item.rating)||1)))}<span>/ 5</span></div>
+        <p>${escapeHTML(item.message)}</p>
+        <div class="admin-feedback-reply">
+          <input type="text" maxlength="500" data-feedback-reply-input="${escapeHTML(item.id)}" value="${escapeHTML(item.admin_reply || "")}" placeholder="Optional reply to user">
+          <button data-feedback-resolve="${escapeHTML(item.id)}">SAVE / RESOLVE</button>
         </div>
       </article>`
-    ).join("") || `<div class="admin-empty-state"><h3>No song requests</h3><p>Song requests from users will appear here.</p></div>`;
+    ).join("") || '<div class="admin-empty-state"><h3>No feedback yet</h3><p>User feedback will appear here.</p></div>';
     setText("#track-count", String(data?.length || 0));
   }
 
@@ -1390,6 +1631,40 @@
       return;
     }
     toast(status === "approved" ? "Account approved. The user can now log in." : "Account rejected.");
+    await renderAdminRequests();
+  }
+
+  async function updateManagedUserStatus(id, status) {
+    if (!isAdmin || id === profile.id || !["approved", "blocked"].includes(status)) return;
+    const { data, error } = await supabase.rpc("msmimusic_set_account_status", {
+      p_user_id: id,
+      p_status: status
+    });
+
+    if (error) {
+      console.error(error);
+      toast("Could not update user. Run the latest admin SQL migration: " + error.message);
+      return;
+    }
+    if (data !== true) {
+      toast("User status was not changed. Refresh the list.");
+      return;
+    }
+    toast(status === "blocked" ? "User blocked. They will be denied on their next request." : "User unblocked.");
+    await renderAdminRequests();
+  }
+
+  async function resolveFeedback(id) {
+    if (!isAdmin) return;
+    const input = document.querySelector(`[data-feedback-reply-input="${CSS.escape(id)}"]`);
+    const adminReply = input?.value.trim() || "";
+    const { error } = await supabase
+      .from("music_feedback")
+      .update({ status: "resolved", admin_reply: adminReply })
+      .eq("id", id);
+
+    if (error) { toast("Could not save feedback reply: " + error.message); return; }
+    toast("Feedback updated.");
     await renderAdminRequests();
   }
 
@@ -1502,6 +1777,8 @@
     }
 
     if (currentView === "admin") return renderAdminRequests();
+    if (currentView === "request") return renderSongRequestView();
+    if (currentView === "feedback") return renderFeedbackView();
 
     if (currentView === "favorites") {
       return renderTracks(tracks.filter(t => favorites.has(t.id)));
@@ -1542,7 +1819,9 @@
       artists: "Artists",
       playlists: "My Playlists",
       community: "Shared Playlists",
-      admin: "Admin Requests"
+      admin: "Admin Requests",
+      request: "Request a Song",
+      feedback: "Feedback & Support"
     };
 
     setText("#view-title", titles[view] || "Music");
@@ -1633,7 +1912,8 @@
 
       const adminTab = target.closest("[data-admin-tab]");
       if (adminTab && isAdmin) {
-        currentAdminTab = adminTab.dataset.adminTab === "songs" ? "songs" : "accounts";
+        const tab = adminTab.dataset.adminTab;
+        currentAdminTab = ["accounts", "users", "songs", "feedback"].includes(tab) ? tab : "accounts";
         await renderAdminRequests();
         return;
       }
@@ -1786,6 +2066,23 @@
         return;
       }
 
+      const userStatus = target.closest("[data-user-status]");
+      if (userStatus && isAdmin) {
+        await updateManagedUserStatus(userStatus.dataset.userStatus, userStatus.dataset.status);
+        return;
+      }
+
+      const feedbackResolve = target.closest("[data-feedback-resolve]");
+      if (feedbackResolve && isAdmin) {
+        await resolveFeedback(feedbackResolve.dataset.feedbackResolve);
+        return;
+      }
+
+      if (target.closest("[data-open-song-request]")) {
+        sendSongRequest(null);
+        return;
+      }
+
       const requestStatus = target.closest("[data-request-status]");
       if (requestStatus && isAdmin) {
         await updateRequest(
@@ -1848,6 +2145,23 @@
 
     document.addEventListener("input", event => {
       if (event.target?.id === "playlist-song-search") renderPlaylistSongPicker(event.target.value);
+      if (event.target?.id === "admin-user-search") {
+        const term = event.target.value.trim().toLowerCase();
+        document.querySelectorAll(".admin-user-card").forEach(card => {
+          card.classList.toggle("hidden", !card.dataset.userSearchText.includes(term));
+        });
+      }
+    });
+
+    document.addEventListener("submit", async event => {
+      const form = event.target;
+      if (form.id === "song-request-form") {
+        event.preventDefault();
+        await submitSongRequestForm(form);
+      } else if (form.id === "music-feedback-form") {
+        event.preventDefault();
+        await submitFeedbackForm(form);
+      }
     });
 
     // Expanded player is a full-screen view of the same audio element.
@@ -1993,6 +2307,23 @@
     applyResponsiveMode();
     window.addEventListener("resize", applyResponsiveMode, { passive: true });
     window.addEventListener("orientationchange", applyResponsiveMode, { passive: true });
+
+    const verifyAccountAccess = async () => {
+      if (!profile.id || !supabase) return;
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("status")
+        .eq("id", profile.id)
+        .maybeSingle();
+      if (!error && data && data.status !== "approved") {
+        toast(data.status === "blocked" ? "Your account has been blocked by admin." : "Your account access is no longer active.");
+        if (typeof window.MSMI_LOGOUT === "function") await window.MSMI_LOGOUT();
+      }
+    };
+    window.addEventListener("focus", verifyAccountAccess);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) verifyAccountAccess();
+    });
 
     audio.volume = Number($("#volume")?.value ?? 0.8);
 
