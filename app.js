@@ -99,6 +99,138 @@
       .trim();
   }
 
+  /* ========================================================
+     SAFE LOCAL METADATA CACHE
+     Cache failures must never stop the library from loading.
+  ======================================================== */
+
+  const METADATA_DB_NAME = "MSMIMusicMetadata";
+  const METADATA_DB_VERSION = 1;
+  const METADATA_STORE_NAME = "tracks";
+
+  function metadataCacheKey(track) {
+    return `${owner}/${repo}/${branch}/${track.path}:${track.sha || ""}`;
+  }
+
+  function openMetadataDB() {
+    if (metadataDBPromise) return metadataDBPromise;
+    if (!window.indexedDB) return Promise.resolve(null);
+
+    metadataDBPromise = new Promise(resolve => {
+      let request;
+
+      try {
+        request = window.indexedDB.open(
+          METADATA_DB_NAME,
+          METADATA_DB_VERSION
+        );
+      } catch (error) {
+        console.warn("Metadata cache is unavailable:", error);
+        resolve(null);
+        return;
+      }
+
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(METADATA_STORE_NAME)) {
+          db.createObjectStore(METADATA_STORE_NAME, { keyPath: "key" });
+        }
+      };
+
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          metadataDBPromise = null;
+        };
+        resolve(db);
+      };
+
+      request.onerror = () => {
+        console.warn("Could not open metadata cache:", request.error);
+        resolve(null);
+      };
+
+      request.onblocked = () => {
+        console.warn("Metadata cache opening is blocked by another tab.");
+        resolve(null);
+      };
+    });
+
+    return metadataDBPromise;
+  }
+
+  async function getCachedMetadata(track) {
+    try {
+      const db = await openMetadataDB();
+      if (!db) return null;
+
+      return await new Promise(resolve => {
+        let transaction;
+
+        try {
+          transaction = db.transaction(METADATA_STORE_NAME, "readonly");
+          const request = transaction
+            .objectStore(METADATA_STORE_NAME)
+            .get(metadataCacheKey(track));
+
+          request.onsuccess = () => {
+            resolve(request.result?.metadata || null);
+          };
+          request.onerror = () => resolve(null);
+          transaction.onabort = () => resolve(null);
+          transaction.onerror = () => resolve(null);
+        } catch (error) {
+          console.warn("Metadata cache read failed:", error);
+          resolve(null);
+        }
+      });
+    } catch (error) {
+      console.warn("Metadata cache read skipped:", error);
+      return null;
+    }
+  }
+
+  async function saveCachedMetadata(track) {
+    try {
+      const db = await openMetadataDB();
+      if (!db || !track?.metadataLoaded) return false;
+
+      const metadata = {
+        name: track.name || "",
+        artist: track.artist || "Unknown Artist",
+        album: track.album || "Unknown Album",
+        year: track.year || "",
+        trackNumber: track.trackNumber || "",
+        genre: track.genre || "",
+        art: track.art || ""
+      };
+
+      return await new Promise(resolve => {
+        let transaction;
+
+        try {
+          transaction = db.transaction(METADATA_STORE_NAME, "readwrite");
+          transaction.objectStore(METADATA_STORE_NAME).put({
+            key: metadataCacheKey(track),
+            metadata,
+            updatedAt: Date.now()
+          });
+
+          transaction.oncomplete = () => resolve(true);
+          transaction.onerror = () => resolve(false);
+          transaction.onabort = () => resolve(false);
+        } catch (error) {
+          console.warn("Metadata cache write failed:", error);
+          resolve(false);
+        }
+      });
+    } catch (error) {
+      console.warn("Metadata cache write skipped:", error);
+      return false;
+    }
+  }
+
   function pictureToDataURL(picture) {
     if (!picture?.data) return "";
 
