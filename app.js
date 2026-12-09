@@ -627,6 +627,22 @@
         }
 
         if (!catalogLoadedFromCache) {
+          const inlineCatalog = document.getElementById("msmi-inline-catalog");
+          if (inlineCatalog?.textContent) {
+            try {
+              const manifestData = JSON.parse(inlineCatalog.textContent);
+              files = (manifestData.songs || []).filter(item => {
+                if (!item.path || !item.path.startsWith(prefix)) return false;
+                return extensions.includes(item.path.split(".").pop().toLowerCase());
+              });
+              catalogLoadedFromCache = files.length > 0;
+            } catch (error) {
+              console.warn("Inline music catalog could not be read:", error);
+            }
+          }
+        }
+
+        if (!catalogLoadedFromCache) {
           try {
             const manifestResponse = await fetch("music-library.json", { cache: "force-cache" });
             if (manifestResponse.ok) {
