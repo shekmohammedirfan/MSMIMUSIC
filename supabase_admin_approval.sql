@@ -35,6 +35,31 @@ on public.profiles for update to authenticated
 using (public.msmimusic_is_admin())
 with check (public.msmimusic_is_admin());
 
+-- Expand any existing status check to support the admin "blocked" state.
+-- Existing pending/approved/rejected profile statuses remain valid.
+do $
+declare
+  status_check record;
+begin
+  for status_check in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.profiles'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%status%'
+  loop
+    execute format(
+      'alter table public.profiles drop constraint %I',
+      status_check.conname
+    );
+  end loop;
+end;
+$;
+
+alter table public.profiles
+  add constraint profiles_status_check
+  check (status in ('pending', 'approved', 'rejected', 'blocked'));
+
 alter table public.music_song_requests
   add column if not exists message text not null default '';
 
