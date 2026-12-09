@@ -607,7 +607,8 @@
 
       // Use the small static catalog for fast startup. Manual Refresh queries
       // GitHub live so newly uploaded songs can still be discovered.
-      if (!forceRemote) {
+      const useBundledCatalog = owner === "shekmohammedirfan" && repo === "MSMIMUSIC" && branch === "main" && prefix === "MSMI_SONG/";
+      if (!forceRemote && useBundledCatalog) {
         try {
           const manifestResponse = await fetch("music-library.json", { cache: "force-cache" });
           if (manifestResponse.ok) {
@@ -1188,6 +1189,10 @@
     try {
       for (let i = 0; i < list.length; i += 3) {
         const batch = list.slice(i, i + 3);
+        batch.forEach(track => {
+          if (!offlineDownloadedPaths.has(track.path)) downloadingTracks.add(track.path);
+        });
+        renderCurrentView();
         await Promise.all(batch.map(async track => {
           if (offlineDownloadedPaths.has(track.path)) { skipped++; return; }
           downloadingTracks.add(track.path);
