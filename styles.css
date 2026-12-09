@@ -4353,3 +4353,14 @@ body.expanded-player-open { overflow:hidden; }
     letter-spacing: .35px;
   }
 }
+
+
+/* Recently Added smart playlist */
+.recently-added-section { padding:16px; border:1px solid #b77aff28; border-radius:18px; background:linear-gradient(135deg,#a855f710,#ffffff04); }
+.recently-added-empty { margin:4px 0 12px; color:#a99bbd; font-size:13px; line-height:1.6; }
+.recently-added-section > .discover-see-all { margin-top:12px; padding:8px 0; font-weight:800; }
+.msmi-smart-playlist-card { position:relative; border-color:#b77aff55 !important; background:linear-gradient(145deg,#321b50,#171020 72%) !important; }
+.msmi-smart-playlist-card .recently-added-art,.recently-added-art { display:grid; place-items:center; color:#fff; background:radial-gradient(circle at 30% 25%,#e1b7ff,#9851df 42%,#29133f 100%); }
+.msmi-smart-playlist-card .playlist-art { font-size:48px; }
+.recently-added-detail { margin-bottom:18px; }
+.recently-added-track-grid { margin-top:12px; }
