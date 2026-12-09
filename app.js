@@ -1,54 +1,90 @@
 
-/* =========================================================
-   MSMI MUSIC — APP.JS
-   Music library, metadata, albums, artists and player
-   Login is handled separately by auth.js.
-========================================================= */
+/* ==========================================================
+   MSMI MUSIC — COMPLETE PLAYER
+   Requires existing auth.js and Supabase tables:
+   music_playlists, music_playlist_songs, music_song_requests
+========================================================== */
 
 (() => {
   "use strict";
 
-  const CONFIG = window.MSMI_CONFIG || {};
-  const OWNER = CONFIG.owner || "shekmohammedirfan";
-  const REPO = CONFIG.repo || "MSMIMUSIC";
-  const BRANCH = CONFIG.branch || "main";
-  const MUSIC_FOLDER = CONFIG.folder || "MSMI_SONG";
+  if (window.MSMI_APP_STARTED) return;
+  window.MSMI_APP_STARTED = true;
 
-  const API =
-    `https://api.github.com/repos/${OWNER}/${REPO}/git/trees/${BRANCH}?recursive=1`;
+  let config = window.MSMI_CONFIG || {};
+  let owner = config.owner || "shekmohammedirfan";
+  let repo = config.repo || "MSMIMUSIC";
+  let branch = config.branch || "main";
+  let folder = config.folder || "MSMI_SONG";
 
-  const RAW =
-    `https://raw.githubusercontent.com/${OWNER}/${REPO}/${BRANCH}/`;
+  let api = "";
+  let raw = "";
 
-  const AUDIO_EXTENSIONS = [
-    "mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus"
-  ];
+  const supabase = window.MSMI_SUPABASE;
+  const profile = window.MSMI_PROFILE || {
+    id: "",
+    username: sessionStorage.getItem("msmi-username") || "User",
+    role: sessionStorage.getItem("msmi-role") || "user"
+  };
+
+  const isAdmin = profile.role === "admin";
+  const audio = document.getElementById("audio-player");
 
   let tracks = [];
-  let filteredTracks = [];
-  let currentIndex = -1;
-  let currentView = "discover";
-  let currentAlbum = null;
-  let currentArtist = null;
   let favorites = new Set();
   let playlists = [];
-  let isShuffle = false;
-  let repeatMode = 0;
-  let metadataReaderPromise = null;
-  let scanInProgress = false;
-
-  const audio = document.getElementById("audio-player");
+  let currentIndex = -1;
+  let currentView = "all";
+  let currentPlaylist = null;
+  let currentAlbum = null;
+  let currentArtist = null;
+  let shuffle = false;
+  let repeat = 0;
+  let scanning = false;
+  let metadataPromise = null;
+  let activeFilter = "all";
 
   const $ = (selector) => document.querySelector(selector);
 
-  function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+  const escapeHTML = (value) =>
+    String(value ?? "").replace(/[&<>"']/g, char => ({
       "&": "&amp;",
       "<": "&lt;",
       ">": "&gt;",
       '"': "&quot;",
       "'": "&#039;"
     })[char]);
+
+  function toast(message) {
+    const el = $("#toast");
+    if (!el) return console.log(message);
+
+    el.textContent = message;
+    el.classList.add("show");
+
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => el.classList.remove("show"), 3000);
+  }
+
+  function setText(selector, value) {
+    const el = $(selector);
+    if (el) el.textContent = value;
+  }
+
+  function formatTime(seconds) {
+    if (!Number.isFinite(seconds)) return "0:00";
+    const m = Math.floor(seconds / 60);
+    const s = Math.floor(seconds % 60);
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  function makeURLs() {
+    api = `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`;
+    raw = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/`;
+  }
+
+  function fileURL(path) {
+    return raw + path.split("/").map(encodeURIComponent).join("/");
   }
 
   function filenameTitle(filename) {
@@ -59,38 +95,12 @@
       .trim();
   }
 
-  function setText(selector, value) {
-    const element = $(selector);
-    if (element) element.textContent = value;
-  }
-
-  function showToast(message) {
-    const toast = $("#toast");
-
-    if (toast) {
-      toast.textContent = message;
-      toast.classList.add("show");
-
-      clearTimeout(showToast.timer);
-      showToast.timer = setTimeout(() => {
-        toast.classList.remove("show");
-      }, 2500);
-    } else {
-      console.log("[MSMI MUSIC]", message);
-    }
-  }
-
-  function setStatus(message) {
-    const element = $("#connection-status");
-    if (element) element.textContent = message;
-  }
-
   function pictureToDataURL(picture) {
-    if (!picture || !picture.data || !picture.format) return "";
+    if (!picture?.data || !picture?.format) return "";
 
     try {
-      const bytes = picture.data;
       let binary = "";
+      const bytes = picture.data;
 
       for (let i = 0; i < bytes.length; i++) {
         binary += String.fromCharCode(bytes[i]);
@@ -98,593 +108,571 @@
 
       return `data:${picture.format};base64,${btoa(binary)}`;
     } catch (error) {
-      console.warn("Could not extract album artwork:", error);
+      console.warn("Artwork conversion failed", error);
       return "";
     }
   }
 
-  /* ---------------------------------------------------------
-     LOAD TAG READER
-  --------------------------------------------------------- */
+  /* ========================================================
+     FAST METADATA READER
+     First tries a partial HTTP Range download.
+     Falls back to full download if the album tag is missing.
+  ======================================================== */
 
-  function loadMetadataReader() {
+  function loadTagReader() {
     if (window.jsmediatags) return Promise.resolve(true);
+    if (metadataPromise) return metadataPromise;
 
-    if (metadataReaderPromise) return metadataReaderPromise;
-
-    metadataReaderPromise = new Promise((resolve) => {
+    metadataPromise = new Promise(resolve => {
       const script = document.createElement("script");
-
       script.src =
         "https://cdn.jsdelivr.net/npm/jsmediatags@3.9.7/dist/jsmediatags.min.js";
 
-      script.onload = () => {
-        if (window.jsmediatags) {
-          console.log("MSMI MUSIC: Metadata reader loaded.");
-          resolve(true);
-        } else {
-          console.error("Metadata library loaded without jsmediatags.");
-          resolve(false);
-        }
-      };
-
-      script.onerror = () => {
-        console.error("Could not load metadata library.");
-        resolve(false);
-      };
+      script.onload = () => resolve(!!window.jsmediatags);
+      script.onerror = () => resolve(false);
 
       document.head.appendChild(script);
     });
 
-    return metadataReaderPromise;
+    return metadataPromise;
   }
 
-  /* ---------------------------------------------------------
-     READ EMBEDDED AUDIO METADATA
+  function parseTagFile(file, track) {
+    return new Promise(resolve => {
+      window.jsmediatags.read(file, {
+        onSuccess(result) {
+          const tags = result.tags || {};
 
-     Fetches the audio as a Blob and passes a File object to
-     jsmediatags. This avoids relying on its remote URL reader.
-  --------------------------------------------------------- */
+          track.name = tags.title || track.name;
+          track.artist = tags.artist || "Unknown Artist";
+          track.album = tags.album || "Unknown Album";
+          track.year = tags.year || "";
+          track.trackNumber = tags.track || "";
+          track.genre = tags.genre || "";
+          track.art = pictureToDataURL(tags.picture);
+          track.metadataLoaded = true;
+
+          resolve(track);
+        },
+
+        onError(error) {
+          track.metadataError = error?.info || error?.type || "Tag error";
+          resolve(track);
+        }
+      });
+    });
+  }
 
   async function readMetadata(track) {
     try {
-      const response = await fetch(track.url, {
-        cache: "no-store"
+      // Read the first 4 MB first. ID3v2 tags normally live here.
+      const partialResponse = await fetch(track.url, {
+        headers: { Range: "bytes=0-4194303" },
+        cache: "force-cache"
       });
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+      if (!partialResponse.ok) {
+        throw new Error(`HTTP ${partialResponse.status}`);
       }
 
-      const blob = await response.blob();
+      const partialBlob = await partialResponse.blob();
 
-      const file = new File(
-        [blob],
+      const partialFile = new File(
+        [partialBlob],
         track.filename,
-        {
-          type: blob.type || "audio/mpeg"
-        }
+        { type: partialBlob.type || "audio/mpeg" }
       );
 
-      return await new Promise((resolve) => {
-        window.jsmediatags.read(file, {
-          onSuccess(result) {
-            const tags = result.tags || {};
+      await parseTagFile(partialFile, track);
 
-            track.name = tags.title || track.name;
-            track.artist = tags.artist || "Unknown Artist";
-            track.album = tags.album || "Unknown Album";
-            track.year = tags.year || "";
-            track.trackNumber = tags.track || "";
-            track.art = pictureToDataURL(tags.picture);
-
-            track.metadataLoaded = true;
-
-            console.log("MSMI MUSIC metadata loaded:", {
-              song: track.name,
-              artist: track.artist,
-              album: track.album,
-              artwork: !!track.art
-            });
-
-            resolve(track);
-          },
-
-          onError(error) {
-            console.error(
-              "Metadata reading failed:",
-              track.filename,
-              error
-            );
-
-            track.metadataError = String(
-              error?.info || error?.type || "Tag reading failed"
-            );
-
-            resolve(track);
-          }
+      // Only download the complete file if no album was found.
+      if (track.album === "Unknown Album") {
+        const fullResponse = await fetch(track.url, {
+          cache: "force-cache"
         });
-      });
+
+        if (!fullResponse.ok) {
+          throw new Error(`HTTP ${fullResponse.status}`);
+        }
+
+        const fullBlob = await fullResponse.blob();
+
+        const fullFile = new File(
+          [fullBlob],
+          track.filename,
+          { type: fullBlob.type || "audio/mpeg" }
+        );
+
+        await parseTagFile(fullFile, track);
+      }
 
     } catch (error) {
-      console.error(
-        "Could not download/read audio metadata:",
-        track.filename,
-        error
-      );
-
+      console.warn("Metadata issue:", track.filename, error);
       track.metadataError = error.message;
-      return track;
     }
+
+    return track;
   }
 
-  /* ---------------------------------------------------------
-     SCAN GITHUB MUSIC FOLDER
-  --------------------------------------------------------- */
+  /* ========================================================
+     LIBRARY SCAN
+  ======================================================== */
 
   async function scanLibrary() {
-    if (scanInProgress) return;
+    if (scanning) return;
+    scanning = true;
 
-    scanInProgress = true;
-    setStatus("Scanning music library...");
+    setText("#connection-status", "SCANNING MUSIC");
 
     try {
-      const response = await fetch(API, {
-        cache: "no-store"
-      });
+      makeURLs();
 
-      if (!response.ok) {
-        throw new Error(`GitHub API error: ${response.status}`);
-      }
+      const response = await fetch(api, { cache: "no-store" });
+      if (!response.ok) throw new Error(`GitHub API ${response.status}`);
 
       const data = await response.json();
+      const prefix = folder.replace(/^\/|\/$/g, "") + "/";
 
-      const prefix = MUSIC_FOLDER.replace(/^\/|\/$/g, "") + "/";
+      const extensions = [
+        "mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"
+      ];
 
-      const musicFiles = (data.tree || []).filter((item) => {
-        if (item.type !== "blob") return false;
-        if (!item.path.startsWith(prefix)) return false;
+      const files = (data.tree || []).filter(item => {
+        if (item.type !== "blob" || !item.path.startsWith(prefix)) {
+          return false;
+        }
 
-        const extension = item.path.split(".").pop().toLowerCase();
-
-        return AUDIO_EXTENSIONS.includes(extension);
+        const ext = item.path.split(".").pop().toLowerCase();
+        return extensions.includes(ext);
       });
 
-      if (!musicFiles.length) {
-        tracks = [];
-        renderTracks();
-        setStatus("No music files found.");
-        showToast("No songs found in MSMI_SONG.");
-        return;
-      }
-
-      tracks = musicFiles.map((file, index) => {
+      tracks = files.map((file, index) => {
         const filename = file.path.split("/").pop();
-        const extension = filename.split(".").pop().toLowerCase();
 
         return {
           id: index,
           filename,
           path: file.path,
-          url: RAW + file.path.split("/").map(encodeURIComponent).join("/"),
+          url: fileURL(file.path),
           name: filenameTitle(filename),
           artist: "Unknown Artist",
           album: "Unknown Album",
           year: "",
           trackNumber: "",
-          format: extension,
+          genre: "",
+          format: filename.split(".").pop().toUpperCase(),
           art: "",
           metadataLoaded: false
         };
       });
 
-      renderTracks();
+      renderTracks(tracks);
+      updateCounts();
 
-      const readerAvailable = await loadMetadataReader();
-
-      if (!readerAvailable) {
-        setStatus("Metadata reader unavailable.");
-        showToast("Could not load metadata reader.");
+      if (!tracks.length) {
+        setText("#connection-status", "NO MUSIC FOUND");
         return;
+      }
+
+      const available = await loadTagReader();
+
+      if (!available) {
+        throw new Error("Metadata library could not load.");
       }
 
       let completed = 0;
       const total = tracks.length;
 
-      /*
-       * Three songs are processed at a time to avoid excessive
-       * simultaneous downloads.
-       */
-      for (let i = 0; i < tracks.length; i += 3) {
-        const batch = tracks.slice(i, i + 3);
+      // Six parallel metadata reads instead of three.
+      for (let i = 0; i < tracks.length; i += 6) {
+        const batch = tracks.slice(i, i + 6);
 
-        await Promise.all(
-          batch.map(async (track) => {
-            await readMetadata(track);
-            completed++;
+        await Promise.all(batch.map(async track => {
+          await readMetadata(track);
+          completed++;
 
-            setStatus(
-              `Reading song information ${completed}/${total}`
-            );
-          })
-        );
+          setText(
+            "#connection-status",
+            `READING ${completed}/${total}`
+          );
+        }));
 
-        renderCurrentView();
+        if (currentView === "all") renderTracks(tracks);
+        updateNowPlayingDetails();
       }
 
-      filteredTracks = [...tracks];
-
+      updateCounts();
       renderCurrentView();
-      updateSidebarCount();
 
-      setStatus(`${tracks.length} songs loaded`);
+      setText("#connection-status", "MUSIC LIBRARY READY");
 
-      const albums = getAlbums();
+      toast(`Loaded ${tracks.length} songs and ${getAlbums().length} albums`);
 
-      console.log("MSMI MUSIC library scan completed:", {
+      console.log("MSMI MUSIC scan:", {
         songs: tracks.length,
-        albums: albums.length,
-        metadataRead: tracks.filter(t => t.metadataLoaded).length,
-        artworkFound: tracks.filter(t => t.art).length
+        albums: getAlbums().length,
+        metadata: tracks.filter(t => t.metadataLoaded).length,
+        artwork: tracks.filter(t => t.art).length
       });
 
-      showToast(
-        `Library loaded: ${tracks.length} songs, ${albums.length} albums`
-      );
-
     } catch (error) {
-      console.error("MSMI MUSIC library scan failed:", error);
-      setStatus("Library loading failed.");
-      showToast("Could not load music library.");
+      console.error("Library scan failed:", error);
+      setText("#connection-status", "LIBRARY ERROR");
+      toast(error.message || "Could not load music.");
     } finally {
-      scanInProgress = false;
+      scanning = false;
     }
   }
 
-  /* ---------------------------------------------------------
-     ALBUM AND ARTIST GROUPING
-  --------------------------------------------------------- */
+  /* ========================================================
+     ALBUMS AND ARTISTS
+  ======================================================== */
 
   function getAlbums() {
-    const groups = new Map();
+    const map = new Map();
 
-    tracks.forEach((track) => {
-      const album = track.album || "Unknown Album";
-      const artist = track.artist || "Unknown Artist";
+    tracks.forEach(track => {
+      const name = track.album || "Unknown Album";
+      const key = name.trim().toLowerCase();
 
-      const key = album.trim().toLowerCase();
-
-      if (!groups.has(key)) {
-        groups.set(key, {
-          name: album,
-          artist,
-          tracks: [],
-          art: track.art || "",
-          year: track.year || ""
+      if (!map.has(key)) {
+        map.set(key, {
+          name,
+          artist: track.artist,
+          year: track.year,
+          art: track.art,
+          tracks: []
         });
       }
 
-      const group = groups.get(key);
+      const album = map.get(key);
+      album.tracks.push(track);
 
-      group.tracks.push(track);
+      if (!album.art && track.art) album.art = track.art;
+      if (!album.year && track.year) album.year = track.year;
 
-      if (!group.art && track.art) {
-        group.art = track.art;
-      }
-
-      if (group.artist === "Unknown Artist" &&
-          artist !== "Unknown Artist") {
-        group.artist = artist;
-      }
-
-      if (!group.year && track.year) {
-        group.year = track.year;
+      if (album.artist === "Unknown Artist" &&
+          track.artist !== "Unknown Artist") {
+        album.artist = track.artist;
       }
     });
 
-    return Array.from(groups.values()).sort((a, b) =>
+    return [...map.values()].sort((a, b) =>
       a.name.localeCompare(b.name)
     );
   }
 
   function getArtists() {
-    const groups = new Map();
+    const map = new Map();
 
-    tracks.forEach((track) => {
-      const artist = track.artist || "Unknown Artist";
-      const key = artist.trim().toLowerCase();
+    tracks.forEach(track => {
+      const name = track.artist || "Unknown Artist";
+      const key = name.toLowerCase();
 
-      if (!groups.has(key)) {
-        groups.set(key, {
-          name: artist,
-          tracks: [],
-          art: track.art || ""
-        });
+      if (!map.has(key)) {
+        map.set(key, { name, art: track.art, tracks: [] });
       }
 
-      const group = groups.get(key);
-      group.tracks.push(track);
+      const artist = map.get(key);
+      artist.tracks.push(track);
 
-      if (!group.art && track.art) {
-        group.art = track.art;
-      }
+      if (!artist.art && track.art) artist.art = track.art;
     });
 
-    return Array.from(groups.values()).sort((a, b) =>
+    return [...map.values()].sort((a, b) =>
       a.name.localeCompare(b.name)
     );
   }
 
-  /* ---------------------------------------------------------
-     COVER ART
-  --------------------------------------------------------- */
-
-  function coverHTML(track, className = "cover") {
-    if (track && track.art) {
-      return `
-        <img
-          class="${className}"
-          src="${track.art}"
-          alt="${escapeHTML(track.album || track.name)}"
-          loading="lazy"
-        >
-      `;
+  function cover(track, className = "track-cover") {
+    if (track?.art) {
+      return `<img class="${className}" src="${track.art}"
+        alt="${escapeHTML(track.album)}" loading="lazy">`;
     }
 
-    return `
-      <div class="${className} cover-placeholder">
-        <span>♫</span>
-      </div>
-    `;
+    return `<div class="${className} generated-cover">♫</div>`;
   }
 
-  /* ---------------------------------------------------------
-     TRACK LIST
-  --------------------------------------------------------- */
+  /* ========================================================
+     DYNAMIC UI
+  ======================================================== */
 
-  function renderTracks(list = filteredTracks) {
-    const container = $("#track-list");
-    if (!container) return;
+  function installUI() {
+    const library = $("#library-section");
 
-    if (!list.length) {
-      container.innerHTML = "";
-
-      const empty = $("#empty-state");
-      if (empty) empty.style.display = "block";
-
-      setText("#track-count", "0 songs");
-      return;
-    }
-
-    const empty = $("#empty-state");
-    if (empty) empty.style.display = "none";
-
-    container.innerHTML = list.map((track) => {
-      const index = tracks.indexOf(track);
-      const favorite = favorites.has(track.id);
-
-      return `
-        <div class="track-row"
-             data-track-id="${track.id}"
-             data-index="${index}">
-
-          <div class="track-main">
-            ${coverHTML(track, "track-cover")}
-
-            <div class="track-info">
-              <div class="track-title">
-                ${escapeHTML(track.name)}
-              </div>
-
-              <div class="track-subtitle">
-                ${escapeHTML(track.artist)}
-              </div>
+    if (library && !$("#now-playing-panel")) {
+      library.insertAdjacentHTML("beforebegin", `
+        <section class="now-playing-panel" id="now-playing-panel">
+          <div class="now-playing-art">
+            <div class="now-disc" id="now-disc">
+              <div class="now-disc-cover" id="now-disc-cover">♫</div>
+              <span class="now-disc-hole"></span>
             </div>
           </div>
 
-          <div class="track-album">
-            ${escapeHTML(track.album)}
+          <div class="now-playing-details">
+            <div class="eyebrow">NOW PLAYING · MSMI MUSIC</div>
+            <h2 id="detail-title">Choose a song</h2>
+            <p id="detail-artist">Artist information</p>
+            <div class="detail-tags">
+              <span id="detail-album">Album</span>
+              <span id="detail-year">Year</span>
+              <span id="detail-format">Format</span>
+              <span id="detail-track">Track</span>
+            </div>
+            <p class="detail-genre" id="detail-genre">Genre information</p>
+            <div class="detail-progress">
+              <span id="detail-current">0:00</span>
+              <div class="detail-progress-line">
+                <div id="detail-progress-fill"></div>
+              </div>
+              <span id="detail-duration">0:00</span>
+            </div>
+          </div>
+        </section>
+      `);
+    }
+
+    const nav = $(".navigation");
+
+    if (nav) {
+      const items = [
+        ["albums", "▣", "Albums"],
+        ["artists", "♬", "Artists"],
+        ["playlists", "▤", "My Playlists"],
+        ["community", "◎", "Shared Playlists"]
+      ];
+
+      items.forEach(([view, icon, label]) => {
+        if (nav.querySelector(`[data-view="${view}"]`)) return;
+
+        nav.insertAdjacentHTML("beforeend", `
+          <button class="nav-item" data-view="${view}">
+            <span class="nav-symbol">${icon}</span>${label}
+          </button>
+        `);
+      });
+
+      if (isAdmin && !nav.querySelector('[data-view="admin"]')) {
+        nav.insertAdjacentHTML("beforeend", `
+          <button class="nav-item admin-nav" data-view="admin">
+            <span class="nav-symbol">★</span>Admin Requests
+          </button>
+        `);
+      }
+    }
+
+    if (!$("#msmi-modal")) {
+      document.body.insertAdjacentHTML("beforeend", `
+        <div class="msmi-modal hidden" id="msmi-modal">
+          <div class="msmi-modal-card">
+            <button class="msmi-modal-close" data-close-modal>×</button>
+            <div id="msmi-modal-content"></div>
+          </div>
+        </div>
+      `);
+    }
+
+    const userLabel = document.createElement("div");
+    userLabel.className = "msmi-user-label";
+    userLabel.id = "msmi-user-label";
+    userLabel.textContent =
+      `${profile.username}${isAdmin ? " · ADMIN" : ""}`;
+
+    $(".topbar")?.appendChild(userLabel);
+  }
+
+  function updateNowPlayingDetails() {
+    const track = tracks[currentIndex];
+    if (!track) return;
+
+    setText("#detail-title", track.name);
+    setText("#detail-artist", track.artist);
+    setText("#detail-album", `ALBUM: ${track.album}`);
+    setText("#detail-year", track.year ? `YEAR: ${track.year}` : "YEAR: —");
+    setText("#detail-format", track.format);
+    setText("#detail-track",
+      track.trackNumber ? `TRACK: ${track.trackNumber}` : "TRACK: —");
+    setText("#detail-genre",
+      track.genre ? `GENRE: ${track.genre}` : "FEEL THE SOUND");
+
+    const coverBox = $("#now-disc-cover");
+
+    if (coverBox) {
+      coverBox.innerHTML = track.art
+        ? `<img src="${track.art}" alt="Album artwork">`
+        : "♫";
+    }
+
+    $("#now-disc")?.classList.toggle("disc-playing", !audio.paused);
+  }
+
+  /* ========================================================
+     TRACK LIST AND SONG OPTIONS
+  ======================================================== */
+
+  function renderTracks(list) {
+    const container = $("#track-list");
+    if (!container) return;
+
+    const empty = $("#empty-state");
+
+    if (!list.length) {
+      container.innerHTML = "";
+      empty?.classList.remove("hidden");
+      return;
+    }
+
+    empty?.classList.add("hidden");
+
+    container.innerHTML = list.map(track => {
+      const index = tracks.indexOf(track);
+
+      return `
+        <div class="track-row ${index === currentIndex ? "playing" : ""}"
+             data-row="${index}">
+          <span class="track-number">${String(index + 1).padStart(2, "0")}</span>
+
+          <div class="track-title-cell">
+            ${cover(track)}
+            <div class="track-name">
+              <strong>${escapeHTML(track.name)}</strong>
+              <small>${escapeHTML(track.artist)} · ${escapeHTML(track.album)}</small>
+            </div>
           </div>
 
-          <div class="track-year">
-            ${escapeHTML(track.year || "")}
-          </div>
+          <span class="format-tag">${escapeHTML(track.format)}</span>
+          <span class="quality">${track.year || "MSMI MUSIC"}</span>
 
-          <button class="track-favorite"
-                  data-favorite="${track.id}"
-                  title="Favorite">
-            ${favorite ? "♥" : "♡"}
+          <button class="favorite-button ${favorites.has(track.id) ? "active" : ""}"
+                  data-favorite="${track.id}" title="Favorite">
+            ${favorites.has(track.id) ? "♥" : "♡"}
           </button>
 
-          <button class="track-play"
-                  data-play="${index}"
-                  title="Play">
-            ▶
-          </button>
+          <button class="track-duration" data-play="${index}">▶</button>
+          <button class="song-more" data-song-menu="${index}" title="More options">•••</button>
         </div>
       `;
     }).join("");
 
-    setText("#track-count", `${list.length} songs`);
+    setText("#track-count", String(list.length));
   }
 
-  /* ---------------------------------------------------------
-     ALBUM CARDS
-  --------------------------------------------------------- */
+  function showModal(html) {
+    const modal = $("#msmi-modal");
+    const content = $("#msmi-modal-content");
 
-  function renderAlbums() {
-    const container = $("#track-list");
-    if (!container) return;
+    if (!modal || !content) return;
 
-    const albums = getAlbums();
-
-    if (!albums.length) {
-      container.innerHTML = `
-        <div class="empty-library">
-          No albums found.
-        </div>
-      `;
-      return;
-    }
-
-    container.innerHTML = `
-      <div class="msmi-card-grid">
-        ${albums.map((album, index) => `
-          <button class="msmi-album-card"
-                  data-album="${index}">
-
-            ${
-              album.art
-                ? `<img src="${album.art}" alt="${escapeHTML(album.name)}">`
-                : `<div class="msmi-album-placeholder">♫</div>`
-            }
-
-            <div class="msmi-card-title">
-              ${escapeHTML(album.name)}
-            </div>
-
-            <div class="msmi-card-subtitle">
-              ${escapeHTML(album.artist)}
-            </div>
-
-            <div class="msmi-card-subtitle">
-              ${album.tracks.length} songs
-            </div>
-          </button>
-        `).join("")}
-      </div>
-    `;
-
-    setText("#track-count", `${albums.length} albums`);
+    content.innerHTML = html;
+    modal.classList.remove("hidden");
   }
 
-  /* ---------------------------------------------------------
-     ARTIST CARDS
-  --------------------------------------------------------- */
-
-  function renderArtists() {
-    const container = $("#track-list");
-    if (!container) return;
-
-    const artists = getArtists();
-
-    container.innerHTML = `
-      <div class="msmi-card-grid">
-        ${artists.map((artist, index) => `
-          <button class="msmi-album-card"
-                  data-artist="${index}">
-
-            ${
-              artist.art
-                ? `<img src="${artist.art}" alt="${escapeHTML(artist.name)}">`
-                : `<div class="msmi-album-placeholder">♫</div>`
-            }
-
-            <div class="msmi-card-title">
-              ${escapeHTML(artist.name)}
-            </div>
-
-            <div class="msmi-card-subtitle">
-              ${artist.tracks.length} songs
-            </div>
-          </button>
-        `).join("")}
-      </div>
-    `;
-
-    setText("#track-count", `${artists.length} artists`);
+  function closeModal() {
+    $("#msmi-modal")?.classList.add("hidden");
   }
 
-  /* ---------------------------------------------------------
-     PLAYER
-  --------------------------------------------------------- */
-
-  function playTrack(index) {
-    if (index < 0 || index >= tracks.length) return;
-
-    currentIndex = index;
-
+  function songOptions(index) {
     const track = tracks[index];
-
-    audio.src = track.url;
-    audio.load();
-
-    audio.play().then(() => {
-      updatePlayerUI(track);
-    }).catch((error) => {
-      console.error("Playback error:", error);
-      showToast("Could not play this song.");
-    });
-
-    updatePlayerUI(track);
-    highlightPlayingTrack();
-  }
-
-  function updatePlayerUI(track) {
     if (!track) return;
 
-    setText("#now-title", track.name);
-    setText("#now-artist", track.artist);
+    showModal(`
+      <div class="eyebrow">SONG OPTIONS</div>
+      <h2>${escapeHTML(track.name)}</h2>
+      <p>${escapeHTML(track.artist)} · ${escapeHTML(track.album)}</p>
 
-    const miniCover = $("#mini-cover");
+      <button class="msmi-action" data-add-song="${index}">
+        ＋ Add to a playlist
+      </button>
 
-    if (miniCover) {
-      miniCover.innerHTML = coverHTML(track, "mini-cover-image");
+      <button class="msmi-action" data-create-from-song="${index}">
+        ✚ Create playlist with this song
+      </button>
+
+      ${isAdmin ? `
+        <button class="msmi-action" data-admin-create="${index}">
+          ★ Add to an official admin playlist
+        </button>
+      ` : `
+        <button class="msmi-action" data-request-song="${index}">
+          ✉ Request this song / ask admin
+        </button>
+      `}
+    `);
+  }
+
+  /* ========================================================
+     PLAYER CONTROLS — CORRECT HTML IDS
+  ======================================================== */
+
+  async function playTrack(index) {
+    if (index < 0 || index >= tracks.length) return;
+
+    const track = tracks[index];
+    currentIndex = index;
+
+    if (audio.src !== track.url) {
+      audio.src = track.url;
+      audio.load();
     }
 
-    const heroCover = $("#hero-cover");
-
-    if (heroCover) {
-      heroCover.innerHTML = coverHTML(track, "hero-cover-image");
-    }
-
-    const playButton = $("#player-play");
-
-    if (playButton) {
-      playButton.textContent = audio.paused ? "▶" : "Ⅱ";
+    try {
+      await audio.play();
+      updatePlayButton();
+      updateNowPlayingDetails();
+      highlightCurrentTrack();
+    } catch (error) {
+      console.error("Audio playback error:", error);
+      toast("Unable to play this track. Check the audio file.");
     }
   }
 
-  function highlightPlayingTrack() {
-    document.querySelectorAll(".track-row").forEach((row) => {
-      const index = Number(row.dataset.index);
-      row.classList.toggle("playing", index === currentIndex);
-    });
+  function updatePlayButton() {
+    const button = $("#play-button");
+    if (!button) return;
+
+    button.textContent = audio.paused ? "▶" : "Ⅱ";
+    button.title = audio.paused ? "Play" : "Pause";
+    button.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
+
+    $("#now-disc")?.classList.toggle("disc-playing", !audio.paused);
   }
 
-  function togglePlay() {
-    if (!audio.src && tracks.length) {
-      playTrack(0);
+  async function togglePlay() {
+    if (!audio.src) {
+      if (tracks.length) await playTrack(0);
       return;
     }
 
     if (audio.paused) {
-      audio.play().catch(console.error);
+      try {
+        await audio.play();
+      } catch (error) {
+        console.error(error);
+        toast("Playback could not resume.");
+      }
     } else {
       audio.pause();
     }
 
-    const button = $("#player-play");
-    if (button) button.textContent = audio.paused ? "▶" : "Ⅱ";
+    updatePlayButton();
   }
 
   function nextTrack() {
     if (!tracks.length) return;
 
-    let next;
-
-    if (isShuffle) {
-      next = Math.floor(Math.random() * tracks.length);
-    } else {
-      next = currentIndex + 1;
+    if (repeat === 2 && currentIndex >= 0) {
+      playTrack(currentIndex);
+      return;
     }
 
+    let next = shuffle
+      ? Math.floor(Math.random() * tracks.length)
+      : currentIndex + 1;
+
     if (next >= tracks.length) {
-      if (repeatMode === 2) {
-        next = 0;
-      } else {
-        return;
-      }
+      if (repeat === 1) next = 0;
+      else return;
     }
 
     playTrack(next);
@@ -699,522 +687,832 @@
     }
 
     let previous = currentIndex - 1;
-
     if (previous < 0) previous = tracks.length - 1;
 
     playTrack(previous);
   }
 
-  /* ---------------------------------------------------------
-     FAVORITES
-  --------------------------------------------------------- */
-
-  function toggleFavorite(id) {
-    if (favorites.has(id)) {
-      favorites.delete(id);
-    } else {
-      favorites.add(id);
-    }
-
-    try {
-      localStorage.setItem(
-        "msmi-music-favorites",
-        JSON.stringify([...favorites])
+  function highlightCurrentTrack() {
+    document.querySelectorAll("[data-row]").forEach(row => {
+      row.classList.toggle(
+        "playing",
+        Number(row.dataset.row) === currentIndex
       );
-    } catch (error) {
-      console.warn("Could not save favorites:", error);
-    }
-
-    renderCurrentView();
+    });
   }
+
+  /* ========================================================
+     FAVORITES
+  ======================================================== */
 
   function loadFavorites() {
     try {
-      const saved = JSON.parse(
-        localStorage.getItem("msmi-music-favorites") || "[]"
+      favorites = new Set(
+        JSON.parse(localStorage.getItem("msmi-favorites") || "[]")
       );
-
-      favorites = new Set(saved);
     } catch {
       favorites = new Set();
     }
   }
 
-  /* ---------------------------------------------------------
-     VIEW MANAGEMENT
-  --------------------------------------------------------- */
+  function toggleFavorite(id) {
+    if (favorites.has(id)) favorites.delete(id);
+    else favorites.add(id);
+
+    localStorage.setItem(
+      "msmi-favorites",
+      JSON.stringify([...favorites])
+    );
+
+    renderCurrentView();
+  }
+
+  /* ========================================================
+     SUPABASE PLAYLISTS
+  ======================================================== */
+
+  async function loadPlaylists() {
+    if (!supabase) {
+      toast("Supabase session unavailable. Please sign in again.");
+      return [];
+    }
+
+    const { data, error } = await supabase
+      .from("music_playlists")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error(error);
+      toast("Could not load playlists: " + error.message);
+      return [];
+    }
+
+    playlists = data || [];
+    return playlists;
+  }
+
+  async function createPlaylist(name, firstTrack = null, adminPlaylist = false) {
+    const playlistName = String(name || "").trim();
+
+    if (!playlistName) return;
+    if (!supabase || !profile.id) {
+      toast("Please sign in again.");
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("music_playlists")
+      .insert({
+        user_id: profile.id,
+        username: profile.username,
+        name: playlistName,
+        is_public: true,
+        is_admin_playlist: adminPlaylist && isAdmin
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.error(error);
+      toast("Playlist creation failed: " + error.message);
+      return;
+    }
+
+    if (firstTrack) {
+      await addTrackToPlaylist(data.id, firstTrack, false);
+    }
+
+    await loadPlaylists();
+    toast("Playlist created successfully.");
+    closeModal();
+    changeView("playlists");
+  }
+
+  async function addTrackToPlaylist(playlistId, track, showMessage = true) {
+    if (!track || !playlistId) return;
+
+    const { error } = await supabase
+      .from("music_playlist_songs")
+      .insert({
+        playlist_id: playlistId,
+        song_path: track.path,
+        song_title: track.name,
+        artist: track.artist,
+        album: track.album,
+        artwork: track.art || "",
+        position: 0
+      });
+
+    if (error) {
+      if (error.code === "23505") {
+        toast("This song is already in that playlist.");
+      } else {
+        console.error(error);
+        toast("Could not add song: " + error.message);
+      }
+      return;
+    }
+
+    if (showMessage) toast("Song added to playlist.");
+  }
+
+  async function choosePlaylist(track) {
+    await loadPlaylists();
+
+    const mine = playlists.filter(p =>
+      p.user_id === profile.id
+    );
+
+    if (!mine.length) {
+      showModal(`
+        <h2>No playlists yet</h2>
+        <p>Create a playlist first.</p>
+        <button class="msmi-action" data-create-empty>
+          Create playlist
+        </button>
+      `);
+      return;
+    }
+
+    showModal(`
+      <div class="eyebrow">ADD SONG</div>
+      <h2>Choose a playlist</h2>
+      ${mine.map(p => `
+        <button class="msmi-action"
+                data-pick-playlist="${p.id}">
+          ${escapeHTML(p.name)}
+        </button>
+      `).join("")}
+    `);
+
+    window.MSMI_PENDING_TRACK = track;
+  }
+
+  async function renderPlaylistView(view) {
+    await loadPlaylists();
+
+    let selected = playlists;
+
+    if (view === "playlists") {
+      selected = playlists.filter(p => p.user_id === profile.id);
+    }
+
+    if (view === "community") {
+      selected = playlists.filter(p => p.is_public);
+    }
+
+    const container = $("#track-list");
+    if (!container) return;
+
+    if (!selected.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <h3>No playlists yet</h3>
+          <p>Create a playlist and share your music with everyone.</p>
+          <button class="primary-button" id="create-playlist-button">
+            CREATE PLAYLIST
+          </button>
+        </div>
+      `;
+      setText("#track-count", "0");
+      return;
+    }
+
+    container.innerHTML = `
+      <div class="msmi-playlist-grid">
+        ${selected.map(p => `
+          <button class="msmi-playlist-card"
+                  data-open-playlist="${p.id}">
+            <div class="playlist-art">♫</div>
+            <strong>${escapeHTML(p.name)}</strong>
+            <span>Created by ${escapeHTML(p.username)}</span>
+            <small>${p.is_admin_playlist ? "★ OFFICIAL ADMIN PLAYLIST" : "SHARED PLAYLIST"}</small>
+          </button>
+        `).join("")}
+      </div>
+    `;
+
+    setText("#track-count", String(selected.length));
+  }
+
+  async function openPlaylist(id) {
+    const playlist = playlists.find(p => p.id === id);
+    if (!playlist) return;
+
+    const { data, error } = await supabase
+      .from("music_playlist_songs")
+      .select("*")
+      .eq("playlist_id", id)
+      .order("position", { ascending: true });
+
+    if (error) {
+      toast(error.message);
+      return;
+    }
+
+    const container = $("#track-list");
+
+    container.innerHTML = `
+      <button class="back-collection" data-view="playlists">
+        ← BACK TO PLAYLISTS
+      </button>
+
+      <div class="playlist-detail-head">
+        <div class="playlist-art large">♫</div>
+        <div>
+          <div class="eyebrow">PLAYLIST</div>
+          <h2>${escapeHTML(playlist.name)}</h2>
+          <p>Created by ${escapeHTML(playlist.username)}</p>
+          <p>${data.length} songs</p>
+        </div>
+      </div>
+
+      <div class="album-detail-list">
+        ${data.map((song, index) => `
+          <div class="simple-track">
+            <span>${index + 1}</span>
+            ${song.artwork
+              ? `<img class="simple-cover" src="${song.artwork}">`
+              : `<span class="simple-cover generated-cover">♫</span>`}
+            <span>
+              <strong>${escapeHTML(song.song_title)}</strong>
+              <small>${escapeHTML(song.artist)} · ${escapeHTML(song.album)}</small>
+            </span>
+            <button data-play-path="${escapeHTML(song.song_path)}">▶</button>
+          </div>
+        `).join("")}
+      </div>
+    `;
+
+    window.MSMI_CURRENT_PLAYLIST = playlist;
+    window.MSMI_CURRENT_PLAYLIST_SONGS = data;
+  }
+
+  /* ========================================================
+     SONG REQUESTS
+  ======================================================== */
+
+  async function sendSongRequest(track) {
+    const name = track ? track.name : prompt("Enter the song name:");
+    if (!name) return;
+
+    const artist = track
+      ? track.artist
+      : (prompt("Enter artist name (optional):") || "");
+
+    const { error } = await supabase
+      .from("music_song_requests")
+      .insert({
+        user_id: profile.id,
+        username: profile.username,
+        song_name: name,
+        artist_name: artist,
+        status: "pending"
+      });
+
+    if (error) {
+      console.error(error);
+      toast("Request failed: " + error.message);
+      return;
+    }
+
+    closeModal();
+    toast("Your song request was sent to the admin.");
+  }
+
+  async function renderAdminRequests() {
+    if (!isAdmin) {
+      toast("Admin access required.");
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("music_song_requests")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      toast(error.message);
+      return;
+    }
+
+    const container = $("#track-list");
+
+    container.innerHTML = `
+      <div class="eyebrow">ADMIN CONTROL PANEL</div>
+      <h2>Song Requests</h2>
+      <p class="admin-owner-label">
+        Logged in as ${escapeHTML(profile.username)} · ADMIN
+      </p>
+
+      <div class="admin-request-list">
+        ${(data || []).map(request => `
+          <div class="admin-request-card">
+            <div>
+              <strong>${escapeHTML(request.song_name)}</strong>
+              <p>${escapeHTML(request.artist_name || "Artist not specified")}</p>
+              <small>Requested by ${escapeHTML(request.username)}</small>
+              <small>Status: ${escapeHTML(request.status)}</small>
+            </div>
+
+            <div class="admin-request-actions">
+              ${request.status === "pending" ? `
+                <button data-request-status="${request.id}"
+                        data-status="approved">Approve</button>
+                <button data-request-status="${request.id}"
+                        data-status="rejected">Reject</button>
+              ` : ""}
+              <button data-request-create="${request.id}">
+                Create official playlist
+              </button>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+
+    setText("#track-count", String(data?.length || 0));
+  }
+
+  async function updateRequest(id, status) {
+    const { error } = await supabase
+      .from("music_song_requests")
+      .update({ status })
+      .eq("id", id);
+
+    if (error) {
+      toast(error.message);
+      return;
+    }
+
+    toast(`Request ${status}.`);
+    renderAdminRequests();
+  }
+
+  async function createAdminPlaylistFromRequest(id) {
+    const { data, error } = await supabase
+      .from("music_song_requests")
+      .select("*")
+      .eq("id", id)
+      .single();
+
+    if (error || !data) {
+      toast(error?.message || "Request not found.");
+      return;
+    }
+
+    const matching = tracks.find(t =>
+      t.name.toLowerCase() === data.song_name.toLowerCase()
+    );
+
+    const name = prompt(
+      "Enter the official admin playlist name:",
+      `${data.song_name} - MSMI Official`
+    );
+
+    if (!name) return;
+
+    await createPlaylist(name, matching || null, true);
+
+    if (!matching) {
+      toast("Playlist created. Add the requested song after uploading it to the music library.");
+    }
+
+    await supabase
+      .from("music_song_requests")
+      .update({ status: "approved" })
+      .eq("id", id);
+  }
+
+  /* ========================================================
+     ALBUM / ARTIST / MAIN VIEWS
+  ======================================================== */
+
+  function renderAlbums() {
+    const container = $("#track-list");
+    const albums = getAlbums();
+
+    container.innerHTML = `
+      <div class="msmi-collection-grid">
+        ${albums.map((album, i) => `
+          <button class="msmi-collection-card" data-album-index="${i}">
+            ${album.art
+              ? `<img src="${album.art}" alt="">`
+              : `<div class="collection-placeholder">♫</div>`}
+            <strong>${escapeHTML(album.name)}</strong>
+            <span>${escapeHTML(album.artist)}</span>
+            <small>${album.tracks.length} SONGS · ${escapeHTML(album.year)}</small>
+          </button>
+        `).join("")}
+      </div>
+    `;
+
+    setText("#track-count", String(albums.length));
+  }
+
+  function renderArtists() {
+    const container = $("#track-list");
+    const artists = getArtists();
+
+    container.innerHTML = `
+      <div class="msmi-collection-grid">
+        ${artists.map((artist, i) => `
+          <button class="msmi-collection-card artist-card"
+                  data-artist-index="${i}">
+            ${artist.art
+              ? `<img src="${artist.art}" alt="">`
+              : `<div class="collection-placeholder">♫</div>`}
+            <strong>${escapeHTML(artist.name)}</strong>
+            <small>${artist.tracks.length} SONGS</small>
+          </button>
+        `).join("")}
+      </div>
+    `;
+
+    setText("#track-count", String(artists.length));
+  }
 
   function renderCurrentView() {
-    if (currentView === "albums") {
-      renderAlbums();
-      return;
+    if (currentView === "albums") return renderAlbums();
+    if (currentView === "artists") return renderArtists();
+
+    if (currentView === "playlists" || currentView === "community") {
+      return renderPlaylistView(currentView);
     }
 
-    if (currentView === "artists") {
-      renderArtists();
-      return;
-    }
+    if (currentView === "admin") return renderAdminRequests();
 
     if (currentView === "favorites") {
-      filteredTracks = tracks.filter((track) =>
-        favorites.has(track.id)
-      );
-      renderTracks(filteredTracks);
-      return;
+      return renderTracks(tracks.filter(t => favorites.has(t.id)));
     }
 
     if (currentView === "album-detail" && currentAlbum) {
-      filteredTracks = currentAlbum.tracks;
-      renderTracks(filteredTracks);
-      return;
+      return renderTracks(currentAlbum.tracks);
     }
 
     if (currentView === "artist-detail" && currentArtist) {
-      filteredTracks = currentArtist.tracks;
-      renderTracks(filteredTracks);
-      return;
+      return renderTracks(currentArtist.tracks);
     }
 
-    filteredTracks = [...tracks];
-    renderTracks(filteredTracks);
+    if (currentView === "search") return;
+
+    let list = [...tracks];
+
+    if (activeFilter === "mp3") {
+      list = list.filter(t => t.format === "MP3");
+    } else if (activeFilter === "lossless") {
+      list = list.filter(t => ["FLAC", "WAV"].includes(t.format));
+    }
+
+    renderTracks(list);
   }
 
   function changeView(view) {
     currentView = view;
     currentAlbum = null;
     currentArtist = null;
+    currentPlaylist = null;
 
     const titles = {
-      discover: "Discover",
+      all: "All Tracks",
+      favorites: "Favorites",
       albums: "Albums",
       artists: "Artists",
-      favorites: "Favorites"
+      playlists: "My Playlists",
+      community: "Shared Playlists",
+      admin: "Admin Requests"
     };
 
     setText("#view-title", titles[view] || "Music");
 
-    renderCurrentView();
-    updateSidebarCount();
-  }
-
-  function updateSidebarCount() {
-    setText("#sidebar-count", String(tracks.length));
-  }
-
-  /* ---------------------------------------------------------
-     SEARCH
-  --------------------------------------------------------- */
-
-  function searchTracks(value) {
-    const query = value.trim().toLowerCase();
-
-    filteredTracks = tracks.filter((track) => {
-      return [
-        track.name,
-        track.artist,
-        track.album,
-        track.year
-      ].join(" ").toLowerCase().includes(query);
+    document.querySelectorAll(".nav-item").forEach(item => {
+      item.classList.toggle("active", item.dataset.view === view);
     });
 
-    currentView = "search";
-    renderTracks(filteredTracks);
+    renderCurrentView();
   }
 
-  /* ---------------------------------------------------------
-     EVENTS
-  --------------------------------------------------------- */
+  function updateCounts() {
+    setText("#sidebar-count", `${tracks.length} songs`);
+    setText("#track-count", String(tracks.length));
+  }
+
+  /* ========================================================
+     SETTINGS
+  ======================================================== */
+
+  function openSettings() {
+    $("#repo-owner").value = owner;
+    $("#repo-name").value = repo;
+    $("#repo-branch").value = branch;
+    $("#repo-folder").value = folder;
+
+    $("#settings-modal")?.classList.remove("hidden");
+  }
+
+  function saveSettings() {
+    owner = $("#repo-owner").value.trim();
+    repo = $("#repo-name").value.trim();
+    branch = $("#repo-branch").value.trim() || "main";
+    folder = $("#repo-folder").value.trim() || "MSMI_SONG";
+
+    localStorage.setItem("msmi-music-settings", JSON.stringify({
+      owner, repo, branch, folder
+    }));
+
+    $("#settings-modal")?.classList.add("hidden");
+    scanLibrary();
+  }
+
+  function loadSettings() {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("msmi-music-settings") || "{}"
+      );
+
+      owner = saved.owner || owner;
+      repo = saved.repo || repo;
+      branch = saved.branch || branch;
+      folder = saved.folder || folder;
+    } catch {}
+  }
+
+  /* ========================================================
+     EVENT BINDING
+  ======================================================== */
 
   function bindEvents() {
-    document.addEventListener("click", (event) => {
-      const play = event.target.closest("[data-play]");
+    // Main document click delegation.
+    document.addEventListener("click", async event => {
+      const target = event.target;
 
-      if (play) {
-        playTrack(Number(play.dataset.play));
+      if (target.closest("[data-close-modal]")) {
+        closeModal();
         return;
       }
 
-      const favorite = event.target.closest("[data-favorite]");
+      const play = target.closest("[data-play]");
+      if (play) {
+        await playTrack(Number(play.dataset.play));
+        return;
+      }
 
+      const favorite = target.closest("[data-favorite]");
       if (favorite) {
         toggleFavorite(Number(favorite.dataset.favorite));
         return;
       }
 
-      const albumCard = event.target.closest("[data-album]");
-
-      if (albumCard) {
-        const album = getAlbums()[Number(albumCard.dataset.album)];
-
-        if (album) {
-          currentAlbum = album;
-          currentView = "album-detail";
-          setText("#view-title", album.name);
-          renderCurrentView();
-        }
-
+      const menu = target.closest("[data-song-menu]");
+      if (menu) {
+        songOptions(Number(menu.dataset.songMenu));
         return;
       }
 
-      const artistCard = event.target.closest("[data-artist]");
-
-      if (artistCard) {
-        const artist = getArtists()[Number(artistCard.dataset.artist)];
-
-        if (artist) {
-          currentArtist = artist;
-          currentView = "artist-detail";
-          setText("#view-title", artist.name);
-          renderCurrentView();
-        }
-
+      const add = target.closest("[data-add-song]");
+      if (add) {
+        await choosePlaylist(tracks[Number(add.dataset.addSong)]);
         return;
       }
 
-      const nav = event.target.closest("[data-view]");
+      const createFromSong = target.closest("[data-create-from-song]");
+      if (createFromSong) {
+        const track = tracks[Number(createFromSong.dataset.createFromSong)];
+        const name = prompt("Enter playlist name:", `${track.name} Mix`);
+        if (name) await createPlaylist(name, track, false);
+        return;
+      }
 
+      const adminCreate = target.closest("[data-admin-create]");
+      if (adminCreate && isAdmin) {
+        const track = tracks[Number(adminCreate.dataset.adminCreate)];
+        const name = prompt("Official admin playlist name:", "MSMI Official Mix");
+        if (name) await createPlaylist(name, track, true);
+        return;
+      }
+
+      const request = target.closest("[data-request-song]");
+      if (request) {
+        await sendSongRequest(tracks[Number(request.dataset.requestSong)]);
+        return;
+      }
+
+      const pick = target.closest("[data-pick-playlist]");
+      if (pick) {
+        await addTrackToPlaylist(
+          pick.dataset.pickPlaylist,
+          window.MSMI_PENDING_TRACK
+        );
+        closeModal();
+        return;
+      }
+
+      if (target.closest("[data-create-empty]") ||
+          target.closest("#create-playlist-button")) {
+        const name = prompt("Enter your new playlist name:");
+        if (name) await createPlaylist(name);
+        return;
+      }
+
+      const open = target.closest("[data-open-playlist]");
+      if (open) {
+        await openPlaylist(open.dataset.openPlaylist);
+        return;
+      }
+
+      const albumButton = target.closest("[data-album-index]");
+      if (albumButton) {
+        currentAlbum = getAlbums()[Number(albumButton.dataset.albumIndex)];
+        currentView = "album-detail";
+        setText("#view-title", currentAlbum.name);
+        renderTracks(currentAlbum.tracks);
+        return;
+      }
+
+      const artistButton = target.closest("[data-artist-index]");
+      if (artistButton) {
+        currentArtist = getArtists()[Number(artistButton.dataset.artistIndex)];
+        currentView = "artist-detail";
+        setText("#view-title", currentArtist.name);
+        renderTracks(currentArtist.tracks);
+        return;
+      }
+
+      const requestStatus = target.closest("[data-request-status]");
+      if (requestStatus && isAdmin) {
+        await updateRequest(
+          requestStatus.dataset.requestStatus,
+          requestStatus.dataset.status
+        );
+        return;
+      }
+
+      const requestCreate = target.closest("[data-request-create]");
+      if (requestCreate && isAdmin) {
+        await createAdminPlaylistFromRequest(
+          requestCreate.dataset.requestCreate
+        );
+        return;
+      }
+
+      const nav = target.closest("[data-view]");
       if (nav) {
         changeView(nav.dataset.view);
+        return;
+      }
+
+      if (target.closest("#settings-open")) openSettings();
+      if (target.closest("#settings-close")) {
+        $("#settings-modal")?.classList.add("hidden");
+      }
+      if (target.closest("#settings-save")) saveSettings();
+      if (target.closest("#refresh-button") ||
+          target.closest("#empty-refresh")) scanLibrary();
+
+      if (target.closest("#explore-button")) {
+        $("#library-section")?.scrollIntoView({ behavior: "smooth" });
+      }
+
+      if (target.closest("#player-favorite") && currentIndex >= 0) {
+        toggleFavorite(tracks[currentIndex].id);
       }
     });
 
-    const search = $("#search");
+    // Actual player control IDs from your index.html.
+    $("#play-button")?.addEventListener("click", togglePlay);
 
-    if (search) {
-      search.addEventListener("input", () => {
-        searchTracks(search.value);
-      });
-    }
+    $("#next-button")?.addEventListener("click", nextTrack);
+    $("#previous-button")?.addEventListener("click", previousTrack);
 
-    const playButton = $("#player-play");
+    $("#shuffle-button")?.addEventListener("click", () => {
+      shuffle = !shuffle;
+      $("#shuffle-button").classList.toggle("active", shuffle);
+      toast(shuffle ? "Shuffle enabled" : "Shuffle disabled");
+    });
 
-    if (playButton) {
-      playButton.addEventListener("click", togglePlay);
-    }
+    $("#repeat-button")?.addEventListener("click", () => {
+      repeat = (repeat + 1) % 3;
+      $("#repeat-button").classList.toggle("active", repeat !== 0);
+      $("#repeat-button").textContent = repeat === 2 ? "↻¹" : "↻";
+      toast(["Repeat off", "Repeat all", "Repeat one"][repeat]);
+    });
 
-    const nextButton = $("#player-next");
+    $("#progress")?.addEventListener("input", event => {
+      if (audio.duration) {
+        audio.currentTime =
+          Number(event.target.value) / 100 * audio.duration;
+      }
+    });
 
-    if (nextButton) {
-      nextButton.addEventListener("click", nextTrack);
-    }
+    $("#volume")?.addEventListener("input", event => {
+      audio.volume = Number(event.target.value);
+    });
 
-    const previousButton = $("#player-previous");
+    $("#search")?.addEventListener("input", event => {
+      const query = event.target.value.trim().toLowerCase();
 
-    if (previousButton) {
-      previousButton.addEventListener("click", previousTrack);
-    }
+      currentView = "search";
 
-    const shuffleButton = $("#player-shuffle");
+      const results = tracks.filter(track =>
+        [track.name, track.artist, track.album, track.year]
+          .join(" ").toLowerCase().includes(query)
+      );
 
-    if (shuffleButton) {
-      shuffleButton.addEventListener("click", () => {
-        isShuffle = !isShuffle;
-        shuffleButton.classList.toggle("active", isShuffle);
-        showToast(isShuffle ? "Shuffle enabled" : "Shuffle disabled");
-      });
-    }
+      renderTracks(results);
+      setText("#view-title", query ? "Search Results" : "All Tracks");
+    });
 
-    const repeatButton = $("#player-repeat");
+    document.querySelectorAll("[data-filter]").forEach(button => {
+      button.addEventListener("click", () => {
+        activeFilter = button.dataset.filter;
 
-    if (repeatButton) {
-      repeatButton.addEventListener("click", () => {
-        repeatMode = (repeatMode + 1) % 3;
-
-        repeatButton.classList.toggle("active", repeatMode !== 0);
-
-        showToast(
-          ["Repeat off", "Repeat all", "Repeat one"][repeatMode]
+        document.querySelectorAll("[data-filter]").forEach(item =>
+          item.classList.toggle("active", item === button)
         );
+
+        currentView = "all";
+        renderCurrentView();
       });
-    }
+    });
 
-    const progress = $("#progress");
+    audio.addEventListener("play", updatePlayButton);
+    audio.addEventListener("pause", updatePlayButton);
 
-    if (progress) {
-      progress.addEventListener("input", () => {
-        if (audio.duration) {
-          audio.currentTime =
-            (Number(progress.value) / 100) * audio.duration;
-        }
-      });
-    }
-
-    const volume = $("#volume");
-
-    if (volume) {
-      volume.addEventListener("input", () => {
-        audio.volume = Number(volume.value) / 100;
-      });
-    }
+    audio.addEventListener("loadedmetadata", () => {
+      setText("#duration", formatTime(audio.duration));
+      setText("#detail-duration", formatTime(audio.duration));
+    });
 
     audio.addEventListener("timeupdate", () => {
-      if (!audio.duration) return;
+      const percent = audio.duration
+        ? audio.currentTime / audio.duration * 100
+        : 0;
 
-      const percentage =
-        (audio.currentTime / audio.duration) * 100;
+      if ($("#progress")) $("#progress").value = percent;
 
-      const progressBar = $("#progress");
-
-      if (progressBar) progressBar.value = percentage;
+      if ($("#detail-progress-fill")) {
+        $("#detail-progress-fill").style.width = `${percent}%`;
+      }
 
       setText("#current-time", formatTime(audio.currentTime));
-      setText("#duration", formatTime(audio.duration));
+      setText("#detail-current", formatTime(audio.currentTime));
     });
 
-    audio.addEventListener("play", () => {
-      const button = $("#player-play");
-      if (button) button.textContent = "Ⅱ";
+    audio.addEventListener("ended", nextTrack);
+
+    audio.addEventListener("error", () => {
+      console.error("Audio element error", audio.error);
+      toast("Audio file could not be played.");
     });
 
-    audio.addEventListener("pause", () => {
-      const button = $("#player-play");
-      if (button) button.textContent = "▶";
-    });
-
-    audio.addEventListener("ended", () => {
-      if (repeatMode === 2 && currentIndex >= 0) {
-        playTrack(currentIndex);
-      } else {
-        nextTrack();
+    $("#settings-modal")?.addEventListener("click", event => {
+      if (event.target.id === "settings-modal") {
+        $("#settings-modal").classList.add("hidden");
       }
     });
-
-    audio.volume = 0.8;
   }
 
-  function formatTime(seconds) {
-    if (!Number.isFinite(seconds)) return "0:00";
+  /* ========================================================
+     START
+  ======================================================== */
 
-    const minutes = Math.floor(seconds / 60);
-    const remaining = Math.floor(seconds % 60);
-
-    return `${minutes}:${String(remaining).padStart(2, "0")}`;
-  }
-
-  /* ---------------------------------------------------------
-     ADD NAVIGATION ITEMS
-  --------------------------------------------------------- */
-
-  function addLibraryNavigation() {
-    const sidebar =
-      document.querySelector(".sidebar-nav") ||
-      document.querySelector(".sidebar");
-
-    if (!sidebar) return;
-
-    const existing = sidebar.innerHTML;
-
-    if (!existing.includes('data-view="albums"')) {
-      const navigation = document.createElement("div");
-
-      navigation.className = "msmi-extra-navigation";
-
-      navigation.innerHTML = `
-        <button class="nav-item" data-view="albums">
-          <span>▣</span> Albums
-        </button>
-
-        <button class="nav-item" data-view="artists">
-          <span>♬</span> Artists
-        </button>
-      `;
-
-      sidebar.appendChild(navigation);
-    }
-  }
-
-  /* ---------------------------------------------------------
-     EXTRA STYLES
-  --------------------------------------------------------- */
-
-  function addStyles() {
-    if ($("#msmi-app-styles")) return;
-
-    const style = document.createElement("style");
-
-    style.id = "msmi-app-styles";
-
-    style.textContent = `
-      .msmi-card-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
-        gap: 20px;
-        padding: 16px 0;
-      }
-
-      .msmi-album-card {
-        border: 0;
-        padding: 12px;
-        text-align: left;
-        border-radius: 14px;
-        background: rgba(255,255,255,.045);
-        color: inherit;
-        cursor: pointer;
-        transition: .2s ease;
-        min-width: 0;
-      }
-
-      .msmi-album-card:hover {
-        background: rgba(255,255,255,.10);
-        transform: translateY(-3px);
-      }
-
-      .msmi-album-card img,
-      .msmi-album-placeholder {
-        display: block;
-        width: 100%;
-        aspect-ratio: 1;
-        object-fit: cover;
-        border-radius: 10px;
-        margin-bottom: 12px;
-      }
-
-      .msmi-album-placeholder {
-        display: grid;
-        place-items: center;
-        background: linear-gradient(135deg,#7d101d,#e52b43);
-        color: white;
-        font-size: 48px;
-      }
-
-      .msmi-card-title {
-        font-weight: 700;
-        font-size: 14px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .msmi-card-subtitle {
-        font-size: 12px;
-        opacity: .65;
-        margin-top: 5px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .track-row {
-        display: grid;
-        grid-template-columns: minmax(180px, 2fr) minmax(100px, 1fr) 60px 35px 35px;
-        align-items: center;
-        gap: 12px;
-      }
-
-      .track-main {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        min-width: 0;
-      }
-
-      .track-cover {
-        width: 48px;
-        height: 48px;
-        object-fit: cover;
-        border-radius: 7px;
-      }
-
-      .track-info {
-        min-width: 0;
-      }
-
-      .track-title,
-      .track-subtitle {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .track-title {
-        font-weight: 600;
-      }
-
-      .track-subtitle,
-      .track-album,
-      .track-year {
-        opacity: .65;
-        font-size: 12px;
-      }
-
-      .track-favorite,
-      .track-play {
-        background: transparent;
-        border: 0;
-        color: inherit;
-        cursor: pointer;
-        font-size: 18px;
-      }
-
-      .track-row.playing .track-title {
-        color: #f04b61;
-      }
-
-      .msmi-extra-navigation {
-        display: grid;
-        gap: 6px;
-        margin-top: 8px;
-      }
-
-      .msmi-extra-navigation button {
-        cursor: pointer;
-      }
-
-      @media(max-width:650px) {
-        .track-row {
-          grid-template-columns: minmax(0,1fr) 35px 35px;
-        }
-
-        .track-album,
-        .track-year {
-          display: none;
-        }
-      }
-    `;
-
-    document.head.appendChild(style);
-  }
-
-  /* ---------------------------------------------------------
-     START APPLICATION
-  --------------------------------------------------------- */
-
-  function startApp() {
-    if (!document.getElementById("audio-player")) {
-      console.error("MSMI MUSIC: audio-player element is missing.");
+  function start() {
+    if (!audio) {
+      console.error("Missing #audio-player in index.html");
       return;
     }
 
-    addStyles();
-    addLibraryNavigation();
+    loadSettings();
     loadFavorites();
+    installUI();
     bindEvents();
+
+    audio.volume = Number($("#volume")?.value ?? 0.8);
+
+    setText("#connection-status", "CONNECTED");
+    setText("#msmi-user-label",
+      `${profile.username}${isAdmin ? " · ADMIN" : ""}`);
 
     scanLibrary();
 
-    console.log("MSMI MUSIC application started.");
-  }
-
-  /*
-   * auth.js should load this app only after successful login.
-   * If this script is loaded after login, it starts immediately.
-   */
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", startApp, {
-      once: true
+    console.log("MSMI MUSIC started:", {
+      username: profile.username,
+      role: profile.role,
+      admin: isAdmin,
+      supabaseConnected: !!supabase
     });
-  } else {
-    startApp();
   }
 
   window.MSMIMusic = {
     scanLibrary,
     playTrack,
-    nextTrack,
-    previousTrack,
+    changeView,
     getAlbums,
     getArtists,
     getTracks: () => tracks
   };
+
+  start();
 
 })();
