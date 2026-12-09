@@ -3666,6 +3666,7 @@ body.expanded-player-open { overflow:hidden; }
   .offline-track-status { min-width:108px; max-width:108px; }
 }
 @media(max-width:800px) {
+  .track-header { grid-template-columns:24px minmax(0,1fr) 26px 104px; gap:6px; }
   .track-row { grid-template-columns:24px minmax(0,1fr) 26px 26px 108px; }
   .offline-track-status { min-width:104px; max-width:104px; font-size:6px; }
 }
