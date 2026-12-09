@@ -752,7 +752,7 @@
       if (uncached.length) {
         const available = await loadTagReader();
         if (available && !skipMetadataScan) {
-          const batchSize = 8;
+          const batchSize = 12;
           for (let i = 0; i < uncached.length; i += batchSize) {
             if (skipMetadataScan) break;
             const batch = uncached.slice(i, i + batchSize);
@@ -2708,10 +2708,12 @@
         ${albums.map((album, i) => {
           const offlineCount = album.tracks.filter(track => offlineDownloadedPaths.has(track.path)).length;
           const downloadingCount = album.tracks.filter(track => downloadingTracks.has(track.path)).length;
+          const albumSpeed = album.tracks.reduce((sum, track) =>
+            sum + (downloadProgress.get(track.path)?.speedBps || 0), 0);
           let offlineLabel = !offlineStatusReady
             ? "CHECKING DEVICE"
             : downloadingCount
-              ? `DOWNLOADING ${offlineCount + downloadingCount}/${album.tracks.length}`
+              ? `DOWNLOADING ${offlineCount + downloadingCount}/${album.tracks.length} · ${albumSpeed > 0 ? formatDownloadSpeed(albumSpeed) : "STARTING"}`
               : offlineCount === album.tracks.length
                 ? `✓ OFFLINE READY · ${offlineCount}/${album.tracks.length}`
                 : `OFFLINE ${offlineCount}/${album.tracks.length}`;
