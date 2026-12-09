@@ -1148,6 +1148,13 @@
     setText("#detail-genre",
       track.genre ? `GENRE: ${track.genre}` : "FEEL THE SOUND");
 
+    const albumGroups = getAlbums();
+    document.querySelectorAll(".album-vinyl[data-album-name]").forEach(disc => {
+      const album = albumGroups.find(item => item.name === disc.dataset.albumName);
+      const playing = !audio.paused && !!album?.tracks.some(item => item.path === track.path);
+      disc.classList.toggle("is-spinning", playing);
+    });
+
     const coverBox = $("#now-disc-cover");
 
     if (coverBox) {
@@ -2242,8 +2249,8 @@
           <div class="playlist-detail-actions">
             <button class="primary-button" data-play-playlist>▶ PLAY ALL</button>
              <button class="text-button" data-download-current-playlist>⇩ SAVE OFFLINE</button>
-            ${(playlist.user_id === profile.id || (isAdmin && playlist.is_admin_playlist))
-              ? '<button class="text-button" data-add-to-open-playlist>＋ ADD SONGS</button>'
+            ${(playlist.user_id === profile.id || isAdmin)
+              ? '<button class="text-button" data-add-to-open-playlist>＋ ADD SONGS</button><button class="text-button danger-action" data-delete-current-playlist>DELETE PLAYLIST</button>'
               : ""}
           </div>
         </div>
@@ -3042,11 +3049,18 @@
           const offlineClass = offlineCount === album.tracks.length && offlineStatusReady
             ? "is-offline"
             : downloadingCount ? "is-downloading" : "";
+          const albumPlaying = !audio.paused && album.tracks.some(track => track.path === tracks[currentIndex]?.path);
           return `
             <button class="msmi-collection-card album-image-card" data-album-index="${i}">
-              ${album.art
-                ? `<img class="album-cover-image" src="${album.art}" alt="${escapeHTML(album.name)} cover art" loading="lazy" decoding="async" fetchpriority="low">`
-                : `<div class="collection-placeholder album-cover-fallback"><span>♫</span><small>${escapeHTML(album.name.slice(0, 28))}</small></div>`}
+              <div class="album-vinyl-stage">
+                <div class="album-vinyl ${albumPlaying ? "is-spinning" : ""}" data-album-name="${escapeHTML(album.name)}">
+                  ${album.art
+                    ? `<img class="album-vinyl-art" src="${album.art}" alt="${escapeHTML(album.name)} cover art" loading="lazy" decoding="async" fetchpriority="low">`
+                    : `<div class="album-vinyl-art album-vinyl-fallback">♫</div>`}
+                  <span class="album-vinyl-spindle"></span>
+                </div>
+                <span class="album-vinyl-glow"></span>
+              </div>
               <strong>${escapeHTML(album.name)}</strong>
               <span>${escapeHTML(album.artist)}</span>
               <span class="album-offline-status ${offlineClass}">${escapeHTML(offlineLabel)}</span>
