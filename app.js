@@ -99,17 +99,43 @@
   }
 
   function pictureToDataURL(picture) {
-    if (!picture?.data || !picture?.format) return "";
+    if (!picture?.data) return "";
 
     try {
-      let binary = "";
-      const bytes = picture.data;
+      let bytes;
+      const source = picture.data;
 
-      for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
+      if (source instanceof ArrayBuffer) {
+        bytes = new Uint8Array(source);
+      } else if (ArrayBuffer.isView(source)) {
+        bytes = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+      } else if (Array.isArray(source)) {
+        bytes = Uint8Array.from(source);
+      } else if (typeof source.length === "number") {
+        bytes = Uint8Array.from(source);
+      } else {
+        return "";
       }
 
-      return `data:${picture.format};base64,${btoa(binary)}`;
+      if (!bytes.length) return "";
+
+      const rawFormat = String(picture.format || "image/jpeg").toLowerCase();
+      const mime = rawFormat.includes("/")
+        ? rawFormat
+        : rawFormat === "png" ? "image/png"
+        : rawFormat === "webp" ? "image/webp"
+        : rawFormat === "gif" ? "image/gif"
+        : "image/jpeg";
+
+      // Convert in small blocks to avoid argument/string limits on phones.
+      let binary = "";
+      const blockSize = 0x8000;
+      for (let offset = 0; offset < bytes.length; offset += blockSize) {
+        const slice = bytes.subarray(offset, Math.min(offset + blockSize, bytes.length));
+        binary += String.fromCharCode(...slice);
+      }
+
+      return `data:${mime};base64,${btoa(binary)}`;
     } catch (error) {
       console.warn("Artwork conversion failed", error);
       return "";
@@ -152,7 +178,15 @@
           track.year = tags.year || "";
           track.trackNumber = tags.track || "";
           track.genre = tags.genre || "";
-          track.art = pictureToDataURL(tags.picture);
+
+          // Keep any artwork already recovered if a later metadata pass
+          // returns tags without a picture field.
+          const embeddedPicture = tags.picture || tags.APIC || tags.cover || null;
+          const imageData = pictureToDataURL(
+            Array.isArray(embeddedPicture) ? embeddedPicture[0] : embeddedPicture
+          );
+          if (imageData) track.art = imageData;
+
           track.metadataLoaded = true;
 
           resolve(track);
@@ -188,25 +222,48 @@
 
       await parseTagFile(partialFile, track);
 
-      // Only download the complete file if no album was found.
-      if (track.album === "Unknown Album") {
-        const fullResponse = await fetch(track.url, {
-          cache: "force-cache"
-        });
+      // Some tracks have a long ID3 tag or a large embedded cover image.
+      // Retry a larger byte range when the first read found the album but
+      // did not recover its picture. This avoids downloading every full song.
+      if (track.album === "Unknown Album" || !track.art) {
+        const retryEnd = Math.max(4194303, Math.min(
+          8388607,
+          Number(track.size || 8388608) - 1
+        ));
 
-        if (!fullResponse.ok) {
-          throw new Error(`HTTP ${fullResponse.status}`);
+        if (retryEnd > 4194303 && !track.art) {
+          const retryResponse = await fetch(track.url, {
+            headers: { Range: `bytes=0-${retryEnd}` },
+            cache: "force-cache"
+          });
+
+          if (!retryResponse.ok) {
+            throw new Error(`HTTP ${retryResponse.status}`);
+          }
+
+          const retryBlob = await retryResponse.blob();
+          const retryFile = new File(
+            [retryBlob],
+            track.filename,
+            { type: retryBlob.type || "audio/mpeg" }
+          );
+          await parseTagFile(retryFile, track);
         }
 
-        const fullBlob = await fullResponse.blob();
+        // Full-file fallback only if the album tag is missing. Cover art
+        // alone is not worth downloading every complete music file.
+        if (track.album === "Unknown Album") {
+          const fullResponse = await fetch(track.url, { cache: "force-cache" });
+          if (!fullResponse.ok) throw new Error(`HTTP ${fullResponse.status}`);
 
-        const fullFile = new File(
-          [fullBlob],
-          track.filename,
-          { type: fullBlob.type || "audio/mpeg" }
-        );
-
-        await parseTagFile(fullFile, track);
+          const fullBlob = await fullResponse.blob();
+          const fullFile = new File(
+            [fullBlob],
+            track.filename,
+            { type: fullBlob.type || "audio/mpeg" }
+          );
+          await parseTagFile(fullFile, track);
+        }
       }
 
     } catch (error) {
@@ -255,6 +312,7 @@
         return {
           id: index,
           filename,
+          size: Number(file.size || 0),
           path: file.path,
           url: fileURL(file.path),
           name: filenameTitle(filename),
@@ -302,6 +360,8 @@
         }));
 
         if (currentView === "all") renderTracks(tracks);
+        else if (currentView === "albums") renderAlbums();
+        else if (currentView === "artists") renderArtists();
         updateNowPlayingDetails();
       }
 
@@ -1396,10 +1456,10 @@
     container.innerHTML = `
       <div class="msmi-collection-grid">
         ${albums.map((album, i) => `
-          <button class="msmi-collection-card" data-album-index="${i}">
+          <button class="msmi-collection-card album-image-card" data-album-index="${i}">
             ${album.art
-              ? `<img src="${album.art}" alt="">`
-              : `<div class="collection-placeholder">♫</div>`}
+              ? `<img class="album-cover-image" src="${album.art}" alt="${escapeHTML(album.name)} cover art" loading="lazy" decoding="async">`
+              : `<div class="collection-placeholder album-cover-fallback"><span>♫</span><small>${escapeHTML(album.name.slice(0, 28))}</small></div>`}
             <strong>${escapeHTML(album.name)}</strong>
             <span>${escapeHTML(album.artist)}</span>
             <small>${album.tracks.length} SONGS · ${escapeHTML(album.year)}</small>
@@ -1544,6 +1604,18 @@
   ======================================================== */
 
   function bindEvents() {
+    // Album and artist artwork can fail if an embedded picture is malformed.
+    document.addEventListener("error", event => {
+      const image = event.target;
+      if (!(image instanceof HTMLImageElement)) return;
+      if (image.classList.contains("album-cover-image")) {
+        const fallback = document.createElement("div");
+        fallback.className = "collection-placeholder album-cover-fallback";
+        fallback.innerHTML = "<span>♫</span><small>MSMI MUSIC</small>";
+        image.replaceWith(fallback);
+      }
+    }, true);
+
     // Main document click delegation.
     document.addEventListener("click", async event => {
       const target = event.target;
