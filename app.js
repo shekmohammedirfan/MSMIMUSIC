@@ -44,6 +44,8 @@
   let scanning = false;
   let metadataPromise = null;
   let activeFilter = "all";
+  let currentAdminTab = "accounts";
+  let lastPlaybackSave = 0;
 
   const $ = (selector) => document.querySelector(selector);
 
@@ -267,6 +269,7 @@
         };
       });
 
+      restorePlaybackState();
       renderTracks(tracks);
       updateCounts();
 
@@ -474,13 +477,23 @@
       `);
     }
 
-    const userLabel = document.createElement("div");
-    userLabel.className = "msmi-user-label";
-    userLabel.id = "msmi-user-label";
-    userLabel.textContent =
-      `${profile.username}${isAdmin ? " · ADMIN" : ""}`;
-
-    $(".topbar")?.appendChild(userLabel);
+    const topbar = $(".topbar");
+    if (topbar && !$("#msmi-user-label")) {
+      const userLabel = document.createElement("div");
+      userLabel.className = "msmi-user-label";
+      userLabel.id = "msmi-user-label";
+      userLabel.textContent = `${profile.username}${isAdmin ? " · ADMIN" : ""}`;
+      topbar.appendChild(userLabel);
+    }
+    if (topbar && !$("#msmi-logout")) {
+      const logoutButton = document.createElement("button");
+      logoutButton.type = "button";
+      logoutButton.className = "logout-button";
+      logoutButton.id = "msmi-logout";
+      logoutButton.textContent = "Sign out";
+      logoutButton.setAttribute("aria-label", "Sign out of MSMI MUSIC");
+      topbar.appendChild(logoutButton);
+    }
 
     if (!$("#expanded-player")) {
       document.body.insertAdjacentHTML("beforeend", `
@@ -649,6 +662,60 @@
         </button>
       `}
     `);
+  }
+
+  /* ========================================================
+     PER-USER PLAYBACK RESTORE
+  ======================================================== */
+  function playbackStorageKey() {
+    return `msmi-playback:${profile.id || profile.username || "guest"}`;
+  }
+
+  function savePlaybackState(force = false) {
+    const track = tracks[currentIndex];
+    if (!track) return;
+    const now = Date.now();
+    if (!force && now - lastPlaybackSave < 3500) return;
+    lastPlaybackSave = now;
+    try {
+      localStorage.setItem(playbackStorageKey(), JSON.stringify({
+        path: track.path,
+        time: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
+        savedAt: now
+      }));
+    } catch (error) {
+      console.warn("Could not save playback position:", error);
+    }
+  }
+
+  function restorePlaybackState() {
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(playbackStorageKey()) || "null");
+    } catch { saved = null; }
+    if (!saved?.path) return;
+
+    const index = tracks.findIndex(track => track.path === saved.path);
+    if (index < 0) return;
+
+    currentIndex = index;
+    audio.src = tracks[index].url;
+    audio.load();
+
+    const restorePosition = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        const savedTime = Math.max(0, Number(saved.time) || 0);
+        audio.currentTime = Math.min(savedTime, Math.max(0, audio.duration - 0.25));
+      }
+      updateNowPlayingDetails();
+      updatePlayButton();
+      highlightCurrentTrack();
+      audio.removeEventListener("loadedmetadata", restorePosition);
+    };
+    audio.addEventListener("loadedmetadata", restorePosition);
+    updateNowPlayingDetails();
+    highlightCurrentTrack();
+    setText("#connection-status", "LAST SESSION RESTORED");
   }
 
   /* ========================================================
@@ -891,8 +958,22 @@
   }
 
   async function addTrackToPlaylist(playlistId, track, showMessage = true) {
-    if (!track || !playlistId) return;
+    if (!track || !playlistId || !supabase) return false;
 
+    const { data: lastSong, error: orderError } = await supabase
+      .from("music_playlist_songs")
+      .select("position")
+      .eq("playlist_id", playlistId)
+      .order("position", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (orderError) {
+      toast("Could not check playlist order: " + orderError.message);
+      return false;
+    }
+
+    const nextPosition = Number(lastSong?.position || 0) + 1;
     const { error } = await supabase
       .from("music_playlist_songs")
       .insert({
@@ -902,21 +983,23 @@
         artist: track.artist,
         album: track.album,
         artwork: track.art || "",
-        position: 0
+        position: nextPosition
       });
 
     if (error) {
-      if (error.code === "23505") {
-        toast("This song is already in that playlist.");
-      } else {
+      if (error.code === "23505") toast("This song is already in that playlist.");
+      else {
         console.error(error);
         toast("Could not add song: " + error.message);
       }
-      return;
+      return false;
     }
 
     if (showMessage) toast("Song added to playlist.");
+    return true;
   }
+
+
 
   async function choosePlaylist(track) {
     await loadPlaylists();
@@ -1026,17 +1109,23 @@
 
       <div class="playlist-detail-head">
         <div class="playlist-art large">♫</div>
-        <div>
+        <div class="playlist-detail-copy">
           <div class="eyebrow">PLAYLIST</div>
           <h2>${escapeHTML(playlist.name)}</h2>
           <p>Created by ${escapeHTML(playlist.username)}</p>
           <p>${data.length} songs</p>
+          <div class="playlist-detail-actions">
+            <button class="primary-button" data-play-playlist>▶ PLAY ALL</button>
+            ${(playlist.user_id === profile.id || (isAdmin && playlist.is_admin_playlist))
+              ? '<button class="text-button" data-add-to-open-playlist>＋ ADD SONGS</button>'
+              : ""}
+          </div>
         </div>
       </div>
 
       <div class="album-detail-list">
         ${data.map((song, index) => `
-          <div class="simple-track">
+          <div class="simple-track" data-play-path="${escapeHTML(song.song_path)}">
             <span>${index + 1}</span>
             ${song.artwork
               ? `<img class="simple-cover" src="${song.artwork}">`
@@ -1053,6 +1142,50 @@
 
     window.MSMI_CURRENT_PLAYLIST = playlist;
     window.MSMI_CURRENT_PLAYLIST_SONGS = data;
+  }
+
+  function renderPlaylistSongPicker(query = "") {
+    const list = $("#playlist-song-picker-list");
+    if (!list || !currentPlaylist) return;
+    const term = String(query).trim().toLowerCase();
+    const existing = new Set((window.MSMI_CURRENT_PLAYLIST_SONGS || []).map(song => song.song_path));
+    const matches = tracks.filter(track => !term ||
+      [track.name, track.artist, track.album, track.filename].join(" ").toLowerCase().includes(term));
+
+    list.innerHTML = matches.map(track => {
+      const index = tracks.indexOf(track);
+      const added = existing.has(track.path);
+      return `
+        <div class="playlist-picker-row">
+          ${cover(track, "playlist-picker-cover")}
+          <span class="playlist-picker-copy">
+            <strong>${escapeHTML(track.name)}</strong>
+            <small>${escapeHTML(track.artist)} · ${escapeHTML(track.album)}</small>
+          </span>
+          <button class="playlist-picker-add" data-add-to-current-playlist="${index}" ${added ? "disabled" : ""}>
+            ${added ? "Added" : "+ Add"}
+          </button>
+        </div>`;
+    }).join("") || '<p class="queue-empty">No matching songs found.</p>';
+    setText("#playlist-picker-count", `${matches.length} songs`);
+  }
+
+  function showPlaylistSongPicker() {
+    if (!currentPlaylist) { toast("Open a playlist first."); return; }
+    if (currentPlaylist.user_id !== profile.id && !(isAdmin && currentPlaylist.is_admin_playlist)) {
+      toast("Only the playlist owner can add songs.");
+      return;
+    }
+    showModal(`
+      <div class="eyebrow">PLAYLIST LIBRARY</div>
+      <h2>Add songs</h2>
+      <p>Search your music library and add tracks to “${escapeHTML(currentPlaylist.name)}”.</p>
+      <input id="playlist-song-search" class="playlist-song-search" type="search" placeholder="Search songs, artists or albums..." autocomplete="off">
+      <div class="playlist-picker-toolbar"><span id="playlist-picker-count">0 songs</span><span>YOUR MUSIC LIBRARY</span></div>
+      <div id="playlist-song-picker-list" class="playlist-song-picker-list"></div>
+    `);
+    renderPlaylistSongPicker("");
+    $("#playlist-song-search")?.focus();
   }
 
   /* ========================================================
@@ -1088,8 +1221,65 @@
   }
 
   async function renderAdminRequests() {
-    if (!isAdmin) {
-      toast("Admin access required.");
+    if (!isAdmin) { toast("Admin access required."); return; }
+    const container = $("#track-list");
+    if (!container) return;
+
+    container.innerHTML = `
+      <div class="admin-panel-head">
+        <div>
+          <div class="eyebrow">ADMIN CONTROL PANEL</div>
+          <h2>Requests & approvals</h2>
+          <p class="admin-owner-label">Logged in as ${escapeHTML(profile.username)} · ADMIN</p>
+        </div>
+        <span class="admin-panel-mark">MSMI ADMIN</span>
+      </div>
+      <div class="admin-tabs">
+        <button class="admin-tab ${currentAdminTab === "accounts" ? "active" : ""}" data-admin-tab="accounts">Account requests</button>
+        <button class="admin-tab ${currentAdminTab === "songs" ? "active" : ""}" data-admin-tab="songs">Song requests</button>
+      </div>
+      <div id="admin-request-content" class="admin-request-list">
+        <div class="loading-state"><div class="loader"></div><p>Loading requests...</p></div>
+      </div>`;
+
+    const content = $("#admin-request-content");
+    if (currentAdminTab === "accounts") {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, username, role, status")
+        .eq("status", "pending");
+
+      if (error) {
+        content.innerHTML = `
+          <div class="admin-empty-state">
+            <h3>Account requests could not be loaded</h3>
+            <p>${escapeHTML(error.message)}</p>
+            <small>Run <strong>supabase_admin_approval.sql</strong> in Supabase SQL Editor to enable safe admin review of pending profiles.</small>
+          </div>`;
+        setText("#track-count", "—");
+        return;
+      }
+
+      content.innerHTML = (data || []).map(request => `
+        <article class="admin-request-card">
+          <div class="admin-request-copy">
+            <span class="admin-request-status pending">PENDING APPROVAL</span>
+            <strong>${escapeHTML(request.username || "New user")}</strong>
+            <p>New MSMI MUSIC account request</p>
+            <small>Account ID · ${escapeHTML(String(request.id).slice(0, 8))}…</small>
+          </div>
+          <div class="admin-request-actions">
+            <button class="approve-action" data-account-status="${escapeHTML(request.id)}" data-status="approved">✓ Accept</button>
+            <button class="reject-action" data-account-status="${escapeHTML(request.id)}" data-status="rejected">✕ Reject</button>
+          </div>
+        </article>`
+      ).join("") || `
+        <div class="admin-empty-state">
+          <div class="admin-empty-icon">✓</div>
+          <h3>You're all caught up</h3>
+          <p>There are no pending account requests.</p>
+        </div>`;
+      setText("#track-count", String(data?.length || 0));
       return;
     }
 
@@ -1099,47 +1289,51 @@
       .order("created_at", { ascending: false });
 
     if (error) {
-      toast(error.message);
+      content.innerHTML = `<div class="admin-empty-state"><h3>Song requests unavailable</h3><p>${escapeHTML(error.message)}</p></div>`;
       return;
     }
 
-    const container = $("#track-list");
-
-    container.innerHTML = `
-      <div class="eyebrow">ADMIN CONTROL PANEL</div>
-      <h2>Song Requests</h2>
-      <p class="admin-owner-label">
-        Logged in as ${escapeHTML(profile.username)} · ADMIN
-      </p>
-
-      <div class="admin-request-list">
-        ${(data || []).map(request => `
-          <div class="admin-request-card">
-            <div>
-              <strong>${escapeHTML(request.song_name)}</strong>
-              <p>${escapeHTML(request.artist_name || "Artist not specified")}</p>
-              <small>Requested by ${escapeHTML(request.username)}</small>
-              <small>Status: ${escapeHTML(request.status)}</small>
-            </div>
-
-            <div class="admin-request-actions">
-              ${request.status === "pending" ? `
-                <button data-request-status="${request.id}"
-                        data-status="approved">Approve</button>
-                <button data-request-status="${request.id}"
-                        data-status="rejected">Reject</button>
-              ` : ""}
-              <button data-request-create="${request.id}">
-                Create official playlist
-              </button>
-            </div>
-          </div>
-        `).join("")}
-      </div>
-    `;
-
+    content.innerHTML = (data || []).map(request => `
+      <article class="admin-request-card">
+        <div class="admin-request-copy">
+          <span class="admin-request-status ${escapeHTML(request.status)}">${escapeHTML(request.status)}</span>
+          <strong>${escapeHTML(request.song_name)}</strong>
+          <p>${escapeHTML(request.artist_name || "Artist not specified")}</p>
+          <small>Requested by ${escapeHTML(request.username)}</small>
+        </div>
+        <div class="admin-request-actions">
+          ${request.status === "pending" ? `
+            <button class="approve-action" data-request-status="${escapeHTML(request.id)}" data-status="approved">✓ Accept</button>
+            <button class="reject-action" data-request-status="${escapeHTML(request.id)}" data-status="rejected">✕ Reject</button>
+          ` : ""}
+          <button data-request-create="${escapeHTML(request.id)}">Create official playlist</button>
+        </div>
+      </article>`
+    ).join("") || `<div class="admin-empty-state"><h3>No song requests</h3><p>Song requests from users will appear here.</p></div>`;
     setText("#track-count", String(data?.length || 0));
   }
+
+  async function updateAccountRequest(id, status) {
+    if (!isAdmin || !["approved", "rejected"].includes(status)) return;
+    const { data, error } = await supabase
+      .from("profiles")
+      .update({ status })
+      .eq("id", id)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+
+    if (error) { toast("Could not update account: " + error.message); return; }
+    if (!data) {
+      toast("This request is no longer pending. Refresh the list.");
+      await renderAdminRequests();
+      return;
+    }
+    toast(status === "approved" ? "Account approved. The user can now log in." : "Account rejected.");
+    await renderAdminRequests();
+  }
+
+
 
   async function updateRequest(id, status) {
     const { error } = await supabase
@@ -1359,6 +1553,51 @@
         return;
       }
 
+      if (target.closest("#msmi-logout")) {
+        if (typeof window.MSMI_LOGOUT === "function") await window.MSMI_LOGOUT();
+        else toast("Logout is not available. Refresh and try again.");
+        return;
+      }
+
+      const adminTab = target.closest("[data-admin-tab]");
+      if (adminTab && isAdmin) {
+        currentAdminTab = adminTab.dataset.adminTab === "songs" ? "songs" : "accounts";
+        await renderAdminRequests();
+        return;
+      }
+
+      if (target.closest("[data-add-to-open-playlist]")) {
+        showPlaylistSongPicker();
+        return;
+      }
+
+      if (target.closest("[data-play-playlist]")) {
+        const queue = queueIndexes();
+        if (queue.length) await playTrack(queue[0]);
+        else toast("This playlist has no playable songs yet.");
+        return;
+      }
+
+      const addToCurrent = target.closest("[data-add-to-current-playlist]");
+      if (addToCurrent) {
+        const track = tracks[Number(addToCurrent.dataset.addToCurrentPlaylist)];
+        if (!currentPlaylist || !track) return;
+        const added = await addTrackToPlaylist(currentPlaylist.id, track, false);
+        if (added) {
+          const { data, error } = await supabase
+            .from("music_playlist_songs")
+            .select("*")
+            .eq("playlist_id", currentPlaylist.id)
+            .order("position", { ascending: true });
+          if (!error) {
+            window.MSMI_CURRENT_PLAYLIST_SONGS = data || [];
+            renderPlaylistSongPicker($("#playlist-song-search")?.value || "");
+            toast("Song added to playlist.");
+          }
+        }
+        return;
+      }
+
       const playlistPlay = target.closest("[data-play-path]");
       if (playlistPlay) {
         const index = tracks.findIndex(track => track.path === playlistPlay.dataset.playPath);
@@ -1469,6 +1708,12 @@
         return;
       }
 
+      const accountStatus = target.closest("[data-account-status]");
+      if (accountStatus && isAdmin) {
+        await updateAccountRequest(accountStatus.dataset.accountStatus, accountStatus.dataset.status);
+        return;
+      }
+
       const requestStatus = target.closest("[data-request-status]");
       if (requestStatus && isAdmin) {
         await updateRequest(
@@ -1527,6 +1772,10 @@
       }
       const queueSong = target.closest("[data-queue-index]");
       if (queueSong) playTrack(Number(queueSong.dataset.queueIndex));
+    });
+
+    document.addEventListener("input", event => {
+      if (event.target?.id === "playlist-song-search") renderPlaylistSongPicker(event.target.value);
     });
 
     // Expanded player is a full-screen view of the same audio element.
@@ -1601,7 +1850,10 @@
       updatePlayButton();
       updateNowPlayingDetails();
     });
-    audio.addEventListener("pause", updatePlayButton);
+    audio.addEventListener("pause", () => {
+      updatePlayButton();
+      savePlaybackState(true);
+    });
 
     audio.addEventListener("loadedmetadata", () => {
       setText("#duration", formatTime(audio.duration));
@@ -1624,9 +1876,14 @@
 
       setText("#current-time", formatTime(audio.currentTime));
       setText("#detail-current", formatTime(audio.currentTime));
+      savePlaybackState(false);
     });
 
-    audio.addEventListener("ended", nextTrack);
+    audio.addEventListener("ended", () => {
+      savePlaybackState(true);
+      nextTrack();
+    });
+    window.addEventListener("beforeunload", () => savePlaybackState(true));
 
     audio.addEventListener("error", () => {
       console.error("Audio element error", audio.error);
@@ -1644,6 +1901,13 @@
      START
   ======================================================== */
 
+  function applyResponsiveMode() {
+    const phone = window.matchMedia("(max-width: 760px)").matches;
+    const landscape = window.matchMedia("(orientation: landscape)").matches;
+    document.documentElement.dataset.device = phone ? "phone" : "desktop";
+    document.documentElement.dataset.orientation = landscape ? "landscape" : "portrait";
+  }
+
   function start() {
     if (!audio) {
       console.error("Missing #audio-player in index.html");
@@ -1654,6 +1918,9 @@
     loadFavorites();
     installUI();
     bindEvents();
+    applyResponsiveMode();
+    window.addEventListener("resize", applyResponsiveMode, { passive: true });
+    window.addEventListener("orientationchange", applyResponsiveMode, { passive: true });
 
     audio.volume = Number($("#volume")?.value ?? 0.8);
 
