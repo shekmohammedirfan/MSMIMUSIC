@@ -32,7 +32,7 @@
   // The Android WebView streams cross-origin GitHub audio directly through
   // its native media pipeline. Routing it through Web Audio can mute playback
   // when the source's CORS response is not exposed to the Web Audio graph.
-  const IS_ANDROID_APP = /MSMIMUSICAndroid\\//i.test(navigator.userAgent || "");
+  const IS_ANDROID_APP = /MSMIMUSICAndroid\//i.test(navigator.userAgent || "");
 
   let tracks = [];
   let favorites = new Set();
