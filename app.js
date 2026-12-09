@@ -455,11 +455,8 @@
   async function readMetadata(track) {
     try {
       const cached = await getCachedMetadata(track);
-      const cacheHasAlbumData = cached && (
-        (cached.album && cached.album !== "Unknown Album") ||
-        (cached.artist && cached.artist !== "Unknown Artist") ||
-        cached.art || cached.year || cached.genre
-      );
+      const cacheHasAlbumData = cached &&
+        cached.album && cached.album !== "Unknown Album";
 
       if (cacheHasAlbumData) {
         Object.assign(track, {
@@ -491,7 +488,7 @@
       }
 
       const contentRange = partialResponse.headers.get("content-range");
-      if (contentRange && !/^bytes\\s+0-/i.test(contentRange)) {
+      if (contentRange && !/^bytes\s+0-/i.test(contentRange)) {
         try { await partialResponse.body?.cancel(); } catch {}
         throw new Error("Unexpected metadata byte range.");
       }
@@ -512,9 +509,7 @@
       // Cache only useful tags. Do not cache a failed/empty tag read as this
       // would prevent the album metadata from being retried later.
       const hasUsefulMetadata =
-        (track.album && track.album !== "Unknown Album") ||
-        (track.artist && track.artist !== "Unknown Artist") ||
-        !!track.art || !!track.year || !!track.genre;
+        !!track.album && track.album !== "Unknown Album";
 
       if (track.metadataLoaded && hasUsefulMetadata) {
         await saveCachedMetadata(track);
@@ -602,11 +597,8 @@
 
       tracks.forEach((track, index) => {
         const cached = cachedRecords[index];
-        const useful = cached && (
-          (cached.album && cached.album !== "Unknown Album") ||
-          (cached.artist && cached.artist !== "Unknown Artist") ||
-          cached.art || cached.year || cached.genre
-        );
+        const useful = cached &&
+          cached.album && cached.album !== "Unknown Album";
 
         if (useful) {
           Object.assign(track, cached, {
