@@ -1,4 +1,4 @@
-const CACHE_NAME = "msmimusic-brand-v1";
+const CACHE_NAME = "msmimusic-brand-v2";
 const BRAND_ASSETS = ["/msmi-logo.svg"];
 
 self.addEventListener("install", event => {
