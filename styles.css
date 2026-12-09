@@ -4370,3 +4370,70 @@ body.expanded-player-open { overflow:hidden; }
 .recently-added-song-card { text-align:left; cursor:pointer; }
 .recently-added-song-card .recent-song-album { color:var(--muted,#a99bbd); font-size:11px; line-height:1.35; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .recently-added-song-card .discover-track-art i { opacity:1; }
+
+
+/* MSMI MUSIC — interactive queue, touch drag and source shortcuts */
+.queue-item {
+  display:flex;
+  align-items:center;
+  gap:5px;
+  min-width:0;
+  padding:3px 2px;
+  border-radius:12px;
+  border:1px solid transparent;
+  transition:background .16s ease,border-color .16s ease,opacity .16s ease;
+}
+.queue-item:hover { background:rgba(159,92,255,.07); border-color:var(--border); }
+.queue-item.is-dragging { opacity:.42; border-color:var(--purple-bright); }
+.queue-drag-handle {
+  flex:0 0 25px;
+  display:grid;
+  place-items:center;
+  min-height:42px;
+  color:#92869f;
+  font-size:19px;
+  cursor:grab;
+  user-select:none;
+  touch-action:none;
+}
+.queue-drag-handle:active { color:#e1c5ff; cursor:grabbing; }
+.queue-item .queue-track { flex:1; min-width:0; }
+.queue-item-more,.queue-item-remove {
+  flex:0 0 30px;
+  width:30px;
+  height:34px;
+  color:#a99bb9;
+  background:transparent;
+  border:0;
+  border-radius:8px;
+  font-size:14px;
+  cursor:pointer;
+}
+.queue-item-more:hover { color:#fff; background:#9b5cff25; }
+.queue-item-remove:hover { color:#ff9aaa; background:#ff56751a; }
+.expanded-source-button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  max-width:100%;
+  margin-top:12px;
+  padding:9px 12px;
+  color:#e8d8ff;
+  background:rgba(159,92,255,.12);
+  border:1px solid rgba(183,122,255,.3);
+  border-radius:9px;
+  font-size:9px;
+  font-weight:900;
+  letter-spacing:.7px;
+  cursor:pointer;
+}
+.expanded-source-button:hover { background:rgba(159,92,255,.24); border-color:#b77aff80; }
+.expanded-queue-list { overscroll-behavior:contain; scrollbar-gutter:stable; }
+@media (max-width:600px) {
+  .queue-item { gap:2px; }
+  .queue-drag-handle { flex-basis:20px; font-size:17px; }
+  .queue-item-more,.queue-item-remove { flex-basis:26px; width:26px; }
+  .queue-item .queue-track { gap:7px; padding:6px 3px; }
+  .queue-cover { width:36px; height:36px; flex-basis:36px; }
+  .expanded-source-button { min-height:38px; }
+}
