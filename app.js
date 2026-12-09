@@ -59,6 +59,7 @@
   const OFFLINE_DB = "MSMIMusicOffline";
   const OFFLINE_STORE = "audio";
   let offlineDBPromise = null;
+  let pendingResumeTime = 0;
 
   const $ = (selector) => document.querySelector(selector);
 
@@ -614,74 +615,29 @@
         return;
       }
 
-      let completed = 0;
-      const total = tracks.length;
-
-      // Load previous metadata from the browser cache first. Only uncached
-      // tracks request their ID3 tags over the network.
-      const uncached = [];
-      const cachedRecords = await Promise.all(tracks.map(track => getCachedMetadata(track)));
-      tracks.forEach((track, index) => {
-        const cached = cachedRecords[index];
-        if (cached) {
-          Object.assign(track, cached, { metadataLoaded: true, metadataCached: true });
-        } else {
-          uncached.push(track);
-        }
-      });
-
-      renderCurrentView();
-
-      if (skipMetadataScan) {
-        setText("#connection-status", "MUSIC READY · DETAILS SKIPPED");
-        return;
+      // Fast startup: load metadata only from the local IndexedDB cache.
+      // Never fetch song audio or ID3 byte ranges during app startup.
+      if (!skipMetadataScan) {
+        const cachedRecords = await Promise.all(tracks.map(track => getCachedMetadata(track)));
+        tracks.forEach((track, index) => {
+          const cached = cachedRecords[index];
+          if (cached) {
+            Object.assign(track, cached, {
+              metadataLoaded: true,
+              metadataCached: true
+            });
+          }
+        });
+        renderCurrentView();
       }
 
-      if (uncached.length) {
-        const available = await loadTagReader();
-        if (!available) {
-          console.warn("Metadata reader unavailable; basic song playback remains ready.");
-          setText("#connection-status", "MUSIC READY · BASIC DETAILS");
-          return;
-        }
-      }
-
-      // Six parallel metadata reads instead of three.
-      for (let i = 0; i < uncached.length; i += 6) {
-        if (skipMetadataScan) break;
-        const batch = uncached.slice(i, i + 6);
-
-        await Promise.all(batch.map(async track => {
-          await readMetadata(track);
-          completed++;
-
-          setText(
-            "#connection-status",
-            `READING ${completed}/${total}`
-          );
-        }));
-
-        if (currentView === "all") renderTracks(tracks);
-        else if (currentView === "albums") renderAlbums();
-        else if (currentView === "artists") renderArtists();
-        updateNowPlayingDetails();
-      }
-
-      updateCounts();
-      renderCurrentView();
-
-      setText("#connection-status", "MUSIC LIBRARY READY");
-
-      const cachedCount = tracks.filter(track => track.metadataCached).length;
-      toast(`Loaded ${tracks.length} songs · ${cachedCount} from cache`);
-
-      console.log("MSMI MUSIC scan:", {
+      setText("#connection-status",
+        skipMetadataScan ? "MUSIC READY · FAST MODE" : "MUSIC READY · STREAMING");
+      console.log("MSMI MUSIC ready:", {
         songs: tracks.length,
-        albums: getAlbums().length,
-        metadata: tracks.filter(t => t.metadataLoaded).length,
-        artwork: tracks.filter(t => t.art).length
+        cachedMetadata: tracks.filter(track => track.metadataCached).length,
+        startupAudioDownloads: 0
       });
-
     } catch (error) {
       console.error("Library scan failed:", error);
       if (!navigator.onLine) {
@@ -1273,21 +1229,11 @@
     if (index < 0) return;
 
     currentIndex = index;
-    audio.src = tracks[index].url;
-    audio.load();
-
-    const restorePosition = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        const savedTime = Math.max(0, Number(saved.time) || 0);
-        audio.currentTime = Math.min(savedTime, Math.max(0, audio.duration - 0.25));
-      }
-      updateNowPlayingDetails();
-      updatePlayButton();
-      highlightCurrentTrack();
-      audio.removeEventListener("loadedmetadata", restorePosition);
-    };
-    audio.addEventListener("loadedmetadata", restorePosition);
+    // Restore the selected song in the UI only. Do not contact the audio
+    // server until the user explicitly presses Play.
+    pendingResumeTime = Math.max(0, Number(saved.time) || 0);
     updateNowPlayingDetails();
+    updatePlayButton();
     highlightCurrentTrack();
     setText("#connection-status", "LAST SESSION RESTORED");
   }
@@ -1311,6 +1257,19 @@
     if (audio.src !== playbackURL) {
       audio.src = playbackURL;
       audio.load();
+    }
+
+    if (pendingResumeTime > 0) {
+      const resumeAt = pendingResumeTime;
+      pendingResumeTime = 0;
+      const applyResume = () => {
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          audio.currentTime = Math.min(resumeAt, Math.max(0, audio.duration - 0.25));
+        }
+        audio.removeEventListener("loadedmetadata", applyResume);
+      };
+      if (audio.readyState >= 1) applyResume();
+      else audio.addEventListener("loadedmetadata", applyResume);
     }
 
     try {
