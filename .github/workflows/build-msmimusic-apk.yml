@@ -6,6 +6,14 @@ on:
       - main
     paths:
       - "APP/android/**"
+      - "app.js"
+      - "auth.js"
+      - "config.js"
+      - "index.html"
+      - "styles.css"
+      - "app-download.js"
+      - "msmi-logo.svg"
+      - "music-library.json"
       - ".github/workflows/build-msmimusic-apk.yml"
   workflow_dispatch:
 
@@ -31,6 +39,14 @@ jobs:
           sparse-checkout: |
             APP/android
             APP/MSMIMUSIC.apk
+            app.js
+            auth.js
+            config.js
+            index.html
+            styles.css
+            app-download.js
+            msmi-logo.svg
+            music-library.json
           sparse-checkout-cone-mode: false
 
       - name: Set up Java 17
@@ -48,6 +64,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+
+      - name: Bundle the MSMI MUSIC website into the APK
+        run: |
+          mkdir -p APP/android/app/src/main/assets
+          cp index.html styles.css config.js auth.js app.js app-download.js msmi-logo.svg music-library.json APP/android/app/src/main/assets/
+          ls -lh APP/android/app/src/main/assets/
 
       - name: Build debug APK
         run: gradle --no-daemon -p APP/android assembleDebug
