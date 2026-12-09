@@ -1966,6 +1966,8 @@
     }
 
     $("#now-disc")?.classList.toggle("disc-playing", !audio.paused);
+    // Drive the top hero vinyl, equalizer and glow from the real audio state.
+    document.querySelector(".hero")?.classList.toggle("is-playing", !audio.paused);
   }
 
   async function togglePlay() {
