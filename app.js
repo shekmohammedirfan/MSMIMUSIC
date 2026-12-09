@@ -1115,6 +1115,7 @@
                   <option value="bass">Bass boost</option>
                   <option value="vocal">Vocal clarity</option>
                   <option value="bright">Bright detail</option>
+                  <option value="studio">Studio detail</option>
                 </select>
                 <small id="audio-quality-status">Balanced EQ · source file is unchanged</small>
               </div>
