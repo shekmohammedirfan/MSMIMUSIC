@@ -665,8 +665,13 @@
 
     } catch (error) {
       console.error("Library scan failed:", error);
-      setText("#connection-status", "LIBRARY ERROR");
-      toast(error.message || "Could not load music.");
+      if (!navigator.onLine) {
+        try { await restoreOfflineLibrary(); }
+        catch (offlineError) { console.error("Offline library restore failed:", offlineError); toast("Could not open offline music storage."); }
+      } else {
+        setText("#connection-status", "LIBRARY ERROR");
+        toast(error.message || "Could not load music.");
+      }
     } finally {
       scanning = false;
       hideLoading();
@@ -1015,6 +1020,36 @@
       request.onsuccess = () => resolve(true);
       request.onerror = () => reject(request.error);
     });
+  }
+
+  async function listOfflineRecords() {
+    const db = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(OFFLINE_STORE, "readonly").objectStore(OFFLINE_STORE).getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function restoreOfflineLibrary() {
+    const records = await listOfflineRecords();
+    tracks = records.map((record, index) => {
+      const url = URL.createObjectURL(record.blob);
+      offlineObjectURLs.set(record.path, url);
+      return {
+        id: index, filename: record.path.split("/").pop(), path: record.path,
+        url, name: record.name || filenameTitle(record.path.split("/").pop()),
+        artist: record.artist || "Unknown Artist", album: record.album || "Unknown Album",
+        format: record.format || record.path.split(".").pop().toUpperCase(),
+        size: record.blob?.size || 0, art: "", year: "", trackNumber: "", genre: "",
+        metadataLoaded: true, metadataCached: true
+      };
+    });
+    updateCounts();
+    renderCurrentView();
+    setText("#connection-status", "OFFLINE MODE");
+    toast(records.length ? `Offline library ready · ${records.length} downloaded songs` : "No downloaded songs are available offline.");
+    return records.length;
   }
 
   async function getOfflineURL(track) {
