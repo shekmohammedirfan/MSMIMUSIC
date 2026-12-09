@@ -29,6 +29,10 @@
 
   const isAdmin = profile.role === "admin";
   const audio = document.getElementById("audio-player");
+  // The Android WebView streams cross-origin GitHub audio directly through
+  // its native media pipeline. Routing it through Web Audio can mute playback
+  // when the source's CORS response is not exposed to the Web Audio graph.
+  const IS_ANDROID_APP = /MSMIMUSICAndroid\\//i.test(navigator.userAgent || "");
 
   let tracks = [];
   let favorites = new Set();
@@ -135,9 +139,11 @@
 
     setText(
       "#audio-quality-status",
-      audioPreset === "original"
-        ? "Original file playback · no EQ applied"
-        : `${preset.label} EQ active · source file is unchanged`
+      IS_ANDROID_APP
+        ? "Android native streaming enabled · direct audio output"
+        : audioPreset === "original"
+          ? "Original file playback · no EQ applied"
+          : `${preset.label} EQ active · source file is unchanged`
     );
 
     try { localStorage.setItem("msmi-audio-preset", audioPreset); } catch {}
@@ -145,6 +151,12 @@
   }
 
   function ensureAudioProcessing() {
+    // Preserve the Android WebView's native HTML media path for remote songs.
+    // This avoids silent playback caused by cross-origin Web Audio restrictions.
+    if (IS_ANDROID_APP) {
+      setText("#audio-quality-status", "Android native streaming enabled · direct audio output");
+      return false;
+    }
     if (audioSourceNode) return true;
 
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -2911,7 +2923,7 @@
     try {
       audioPreset = localStorage.getItem("msmi-audio-preset") || "balanced";
     } catch {}
-    audio.crossOrigin = "anonymous";
+    if (!IS_ANDROID_APP) audio.crossOrigin = "anonymous";
     installUI();
     updateSelectionToolbar();
     setAudioPreset(audioPreset);
