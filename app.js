@@ -222,6 +222,12 @@
     return raw + path.split("/").map(encodeURIComponent).join("/");
   }
 
+  function cdnFileURL(track) {
+    const safeBranch = encodeURIComponent(branch);
+    const safePath = String(track?.path || "").split("/").map(encodeURIComponent).join("/");
+    return `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${safeBranch}/${safePath}`;
+  }
+
   function filenameTitle(filename) {
     return filename
       .replace(/\.[^.]+$/, "")
@@ -1280,15 +1286,39 @@
     if (index < 0 || index >= tracks.length) return;
 
     const track = tracks[index];
-    ensureAudioProcessing();
-    await resumeAudioProcessing();
+
+    // Android WebView must use the native HTML media pipeline. Do not wait
+    // for Web Audio or IndexedDB while the user's Play tap is still active.
+    if (!IS_ANDROID_APP) {
+      ensureAudioProcessing();
+      await resumeAudioProcessing();
+    }
+
     currentIndex = index;
     updateNowPlayingDetails();
     highlightCurrentTrack();
 
-    const offlineURL = await getOfflineURL(track).catch(() => null);
+    let offlineURL = null;
+    if (IS_ANDROID_APP && navigator.onLine) {
+      // Online playback should start immediately from the streaming URL.
+      // Use an already-opened local blob only when it is already in memory.
+      offlineURL = offlineObjectURLs.get(track.path) || null;
+    } else {
+      offlineURL = await getOfflineURL(track).catch(() => null);
+    }
+
+    if (IS_ANDROID_APP && !navigator.onLine && !offlineURL) {
+      toast("This song is not downloaded. Connect to the internet or download it for offline playback.");
+      return;
+    }
+
     const playbackURL = offlineURL || track.url;
+    audio.preload = "none";
+    audio.setAttribute("playsinline", "");
+    if (IS_ANDROID_APP) audio.removeAttribute("crossorigin");
+
     if (audio.src !== playbackURL) {
+      audio.pause();
       audio.src = playbackURL;
       audio.load();
     }
@@ -1307,6 +1337,8 @@
     }
 
     try {
+      // On Android this is reached synchronously from the user's tap for
+      // online tracks, preserving the WebView media activation.
       await audio.play();
       updatePlayButton();
       updateNowPlayingDetails();
@@ -1314,7 +1346,40 @@
       renderExpandedQueue();
     } catch (error) {
       console.error("Audio playback error:", error);
-      toast("Unable to play this track. Check the audio file.");
+
+      // GitHub raw is the primary source. Retry one time through jsDelivr
+      // if that host cannot stream the track on this Android device.
+      if (IS_ANDROID_APP && !offlineURL && !track.androidCdnRetried) {
+        track.androidCdnRetried = true;
+        const fallbackURL = cdnFileURL(track);
+        if (fallbackURL && fallbackURL !== playbackURL) {
+          try {
+            setText("#connection-status", "RETRYING MUSIC STREAM");
+            audio.pause();
+            audio.src = fallbackURL;
+            audio.load();
+            await audio.play();
+            updatePlayButton();
+            updateNowPlayingDetails();
+            highlightCurrentTrack();
+            renderExpandedQueue();
+            toast("Playing through the backup music server.");
+            return;
+          } catch (fallbackError) {
+            console.error("Backup audio stream failed:", fallbackError);
+          }
+        }
+      }
+
+      const mediaError = audio.error?.code;
+      const details = mediaError === 2
+        ? "Network error while loading the song."
+        : mediaError === 3
+          ? "This audio file could not be decoded."
+          : mediaError === 4
+            ? "This audio format or stream is not supported."
+            : "Check your internet connection and try again.";
+      toast(`Unable to play ${track.name}. ${details}`);
     }
   }
 
@@ -2890,8 +2955,20 @@
     window.addEventListener("beforeunload", () => savePlaybackState(true));
 
     audio.addEventListener("error", () => {
-      console.error("Audio element error", audio.error);
-      toast("Audio file could not be played.");
+      const code = audio.error?.code;
+      console.error("Audio element error", {
+        code,
+        message: audio.error?.message,
+        source: audio.currentSrc
+      });
+      const message = code === 2
+        ? "Song network error. Check the internet connection."
+        : code === 3
+          ? "Song decoding failed. Try another track."
+          : code === 4
+            ? "This song format is not supported by this device."
+            : "Song playback failed. Please try again.";
+      toast(message);
     });
 
     $("#settings-modal")?.addEventListener("click", event => {
@@ -2923,7 +3000,10 @@
     try {
       audioPreset = localStorage.getItem("msmi-audio-preset") || "balanced";
     } catch {}
+    audio.preload = "none";
+    audio.setAttribute("playsinline", "");
     if (!IS_ANDROID_APP) audio.crossOrigin = "anonymous";
+    else audio.removeAttribute("crossorigin");
     installUI();
     updateSelectionToolbar();
     setAudioPreset(audioPreset);
