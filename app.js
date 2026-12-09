@@ -1089,7 +1089,7 @@
           <div class="expanded-topline"><span>MSMI MUSIC</span><span>NOW PLAYING</span></div>
           <div class="expanded-layout">
             <div class="expanded-main">
-              <div class="expanded-art-wrap"><div class="expanded-art" id="expanded-art">♫</div></div>
+              <div class="expanded-art-wrap" id="expanded-art-wrap"><div class="expanded-art" id="expanded-art">♫</div></div>
               <div class="expanded-track-info">
                 <span class="eyebrow">LISTENING NOW</span>
                 <h1 id="expanded-title">Choose a song</h1>
@@ -1223,6 +1223,8 @@
     });
 
     const coverBox = $("#now-disc-cover");
+    $("#now-disc")?.classList.toggle("disc-playing", !audio.paused);
+    $("#expanded-art-wrap")?.classList.toggle("is-spinning", !audio.paused);
 
     if (coverBox) {
       coverBox.innerHTML = track.art
@@ -3766,6 +3768,8 @@
     });
     audio.addEventListener("pause", () => {
       updatePlayButton();
+      $("#now-disc")?.classList.remove("disc-playing");
+      $("#expanded-art-wrap")?.classList.remove("is-spinning");
       syncAndroidMediaSession();
       savePlaybackState(true);
     });
