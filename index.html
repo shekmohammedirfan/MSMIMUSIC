@@ -3,60 +3,82 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#090909">
-  <meta name="description" content="MSMI MUSIC - Your personal high-quality music library.">
-  <title>MSMI MUSIC | Premium Music Player</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#090714">
+  <meta name="description" content="MSMI MUSIC - Your personal music universe.">
+  <title>MSMI MUSIC | Your Sound. Your World.</title>
+
   <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="/msmi-logo.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 </head>
+
 <body>
   <div class="app-shell">
-
     <aside class="sidebar">
-      <a class="brand" href="#">
-        <span class="brand-icon">M</span>
-        <span>MSMI<span class="orange"> MUSIC</span></span>
+      <a class="brand" href="#" aria-label="MSMI Music home">
+        <img class="brand-icon" src="/msmi-logo.svg" alt="" width="43" height="43">
+        <span class="brand-name">MSMI <span class="purple">MUSIC</span></span>
       </a>
 
       <div class="side-label">MENU</div>
+
       <nav class="navigation">
         <button class="nav-item active" data-view="all">
-          <span>⌂</span> Discover
+          <span class="nav-symbol">⌂</span> Discover
         </button>
         <button class="nav-item" data-view="favorites">
-          <span>♡</span> Favorites
+          <span class="nav-symbol">♡</span> Favorites
         </button>
       </nav>
 
+      <div class="sidebar-divider"></div>
+
       <div class="sidebar-bottom">
         <div class="side-label">YOUR LIBRARY</div>
+
         <div class="library-info">
           <div class="library-icon">♫</div>
-          <div>
+          <div class="library-copy">
             <strong>My Music</strong>
             <small id="sidebar-count">Loading library...</small>
           </div>
         </div>
 
         <button class="settings-button" id="settings-open">
-          ⚙ <span>Settings</span>
+          <span class="settings-symbol">⚙</span>
+          <span>Settings</span>
         </button>
 
-        <div class="sidebar-footer">MSMI MUSIC <span>•</span> YOUR SOUND. YOUR WORLD.</div>
+        <div class="sidebar-footer">
+          <span class="footer-mark">M</span>
+          <span>MSMI MUSIC</span>
+          <small>YOUR SOUND. YOUR WORLD.</small>
+        </div>
       </div>
     </aside>
 
     <main class="main-content">
       <header class="topbar">
-        <div class="mobile-brand">MSMI<span class="orange"> MUSIC</span></div>
+        <div class="mobile-brand">
+          <img class="mobile-brand-icon" src="/msmi-logo.svg" alt="" width="30" height="30">
+          MSMI <span class="purple">MUSIC</span>
+        </div>
+
         <div class="search-box">
-          <span>⌕</span>
-          <input id="search" type="search" placeholder="Search songs, artists, albums...">
+          <span class="search-icon">⌕</span>
+          <input
+            id="search"
+            type="search"
+            placeholder="Search songs, artists, albums..."
+            autocomplete="off"
+            aria-label="Search music"
+          >
           <kbd>SEARCH</kbd>
         </div>
+
         <div class="top-status">
           <span class="status-dot"></span>
           <span id="connection-status">CONNECTING</span>
@@ -64,33 +86,91 @@
       </header>
 
       <section class="hero">
+        <div class="hero-background-orb"></div>
+        <div class="hero-grid"></div>
+
         <div class="hero-content">
-          <div class="eyebrow"><span></span> THE NEXT MUSIC EXPERIENCE</div>
+          <div class="eyebrow">
+            <span class="eyebrow-dot"></span>
+            YOUR PERSONAL MUSIC UNIVERSE
+          </div>
+
           <h1>FEEL THE<br><span class="gradient-text">SOUND.</span></h1>
-          <p>Your music. Your collection. Your world.<br>Experience every beat in style.</p>
-          <button class="primary-button" id="explore-button">EXPLORE MUSIC <span>→</span></button>
+
+          <p>
+            Every beat. Every moment.<br>
+            Your music, your world.
+          </p>
+
+          <button class="primary-button" id="explore-button">
+            EXPLORE MUSIC <span>→</span>
+          </button>
+
+          <div class="hero-caption">
+            <span class="caption-line"></span>
+            <span>LISTEN BEYOND LIMITS</span>
+          </div>
         </div>
-        <div class="hero-art">
-          <div class="orbit orbit-one"></div>
-          <div class="orbit orbit-two"></div>
+
+        <div class="hero-art" aria-hidden="true">
+          <div class="hero-ring ring-one"></div>
+          <div class="hero-ring ring-two"></div>
+          <div class="hero-ring ring-three"></div>
+
+          <div class="vinyl-shadow"></div>
           <div class="vinyl">
             <div class="vinyl-grooves"></div>
-            <div class="vinyl-label">MSMI<br><small>MUSIC</small></div>
+            <div class="vinyl-label">
+              <strong>M</strong>
+              <small>MSMI MUSIC</small>
+            </div>
+            <div class="vinyl-hole"></div>
           </div>
+
+          <div class="floating-note note-one">♫</div>
+          <div class="floating-note note-two">♪</div>
+
           <div class="hero-equalizer">
-            <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
           </div>
         </div>
-        <div class="hero-glow"></div>
+
+        <div class="hero-bottom-glow"></div>
+      </section>
+
+      <section class="app-download-section" id="app-download-section" aria-label="Download MSMIMUSIC player app">
+        <div class="app-download-card">
+          <img class="app-download-logo" src="/msmi-logo.svg" alt="" width="58" height="58">
+          <div class="app-download-copy">
+            <span class="eyebrow">MSMIMUSIC · ANDROID APP</span>
+            <h2>Take your music with you.</h2>
+            <p>Download the MSMIMUSIC player app for your Android device.</p>
+            <small data-app-download-status aria-live="polite">The app installer will appear here when uploaded to GitHub's APP folder.</small>
+          </div>
+          <button class="app-download-button" type="button" data-msmi-app-download>
+            <span aria-hidden="true">⇩</span> DOWNLOAD APP
+          </button>
+        </div>
       </section>
 
       <section class="library-section" id="library-section">
         <div class="section-heading">
           <div>
-            <div class="eyebrow">YOUR COLLECTION</div>
-            <h2 id="view-title">All Tracks <span class="count" id="track-count">0</span></h2>
+            <div class="eyebrow section-eyebrow">MADE FOR YOUR MOMENTS</div>
+            <h2 id="view-title">
+              All Tracks <span class="count" id="track-count">0</span>
+            </h2>
           </div>
-          <button class="text-button" id="refresh-button">↻ Refresh library</button>
+
+          <button class="text-button" id="refresh-button">
+            <span>↻</span> Refresh library
+          </button>
+        </div>
+
+        <div class="offline-toolbar">
+          <button class="offline-action" id="offline-options">⇩ OFFLINE SONGS</button>
+          <button class="offline-action" id="multi-select-toggle">☷ SELECT SONGS</button>
+          <button class="offline-action primary" id="create-selected-playlist" disabled>＋ CREATE PLAYLIST (<span id="selected-song-count">0</span>)</button>
         </div>
 
         <div class="filter-row">
@@ -106,12 +186,13 @@
           <span>QUALITY</span>
           <span>♡</span>
           <span>TIME</span>
+          <span></span>
+          <span>OFFLINE</span>
         </div>
 
         <div id="track-list" class="track-list">
           <div class="loading-state">
-            <div class="loader"></div>
-            <p>Scanning your music library...</p>
+            <p>Opening your music library...</p>
           </div>
         </div>
 
@@ -119,7 +200,9 @@
           <div class="empty-icon">♫</div>
           <h3>No music found</h3>
           <p>Add MP3, FLAC or WAV files to your GitHub music folder.</p>
-          <button class="primary-button" id="empty-refresh">REFRESH LIBRARY</button>
+          <button class="primary-button" id="empty-refresh">
+            REFRESH LIBRARY
+          </button>
         </div>
       </section>
 
@@ -130,45 +213,62 @@
     </main>
   </div>
 
-  <audio id="audio-player" preload="metadata"></audio>
+  <div id="msmi-loading" class="msmi-loading" aria-live="polite" aria-hidden="true">
+    <div class="msmi-loading-content"><div class="msmi-loading-mark"><div class="msmi-loading-ring"></div><img src="/msmi-logo.svg" alt="MSMI MUSIC"></div><strong>MSMI MUSIC</strong><span id="msmi-loading-text">Preparing your music...</span><button type="button" id="skip-loading" class="skip-loading-button">SKIP LOADING →</button></div>
+  </div>
+
+  <audio id="audio-player" preload="none"></audio>
 
   <div class="player-bar">
     <div class="now-playing">
       <div class="mini-cover" id="mini-cover">♫</div>
+
       <div class="now-info">
         <strong id="now-title">Nothing playing</strong>
         <small id="now-artist">Choose a track to begin</small>
       </div>
-      <button class="favorite-button player-favorite" id="player-favorite" title="Favorite">♡</button>
+
+      <button
+        class="favorite-button player-favorite"
+        id="player-favorite"
+        title="Favorite"
+        aria-label="Add current track to favorites"
+      >♡</button>
     </div>
 
     <div class="player-center">
       <div class="player-controls">
-        <button id="shuffle-button" title="Shuffle">⤨</button>
-        <button id="previous-button" title="Previous">|◀</button>
-        <button id="play-button" class="play-button" title="Play">▶</button>
-        <button id="next-button" title="Next">▶|</button>
-        <button id="repeat-button" title="Repeat">↻</button>
+        <button id="shuffle-button" title="Shuffle" aria-label="Shuffle">⤨</button>
+        <button id="previous-button" title="Previous" aria-label="Previous track">|◀</button>
+        <button id="play-button" class="play-button" title="Play" aria-label="Play">▶</button>
+        <button id="next-button" title="Next" aria-label="Next track">▶|</button>
+        <button id="repeat-button" title="Repeat" aria-label="Repeat">↻</button>
       </div>
+
       <div class="progress-row">
         <span id="current-time">0:00</span>
-        <input id="progress" type="range" min="0" max="100" value="0">
+        <input id="progress" type="range" min="0" max="100" value="0" aria-label="Playback progress">
         <span id="duration">0:00</span>
       </div>
     </div>
 
     <div class="player-right">
       <span>♫</span>
-      <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8">
+      <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Volume">
     </div>
   </div>
 
   <div class="modal hidden" id="settings-modal">
     <div class="modal-card">
-      <button class="modal-close" id="settings-close">×</button>
+      <button class="modal-close" id="settings-close" aria-label="Close settings">×</button>
+
+      <div class="modal-icon">⚙</div>
       <div class="eyebrow">CONFIGURATION</div>
       <h2>Music Library Settings</h2>
-      <p class="modal-description">Connect this player to your public GitHub music repository.</p>
+
+      <p class="modal-description">
+        Connect this player to your public GitHub music repository.
+      </p>
 
       <label for="repo-owner">GitHub username</label>
       <input id="repo-owner" type="text" placeholder="Your GitHub username">
@@ -180,16 +280,34 @@
       <input id="repo-branch" type="text" placeholder="main">
 
       <label for="repo-folder">Music folder</label>
-      <input id="repo-folder" type="text" placeholder="music">
+      <input id="repo-folder" type="text" placeholder="MSMI_SONG">
 
-      <button class="primary-button save-settings" id="settings-save">SAVE & SCAN LIBRARY</button>
-      <p class="settings-note">The repository must be public for the player to scan and stream without authentication.</p>
+      <button class="primary-button save-settings" id="settings-save">
+        SAVE & SCAN LIBRARY
+      </button>
+
+      <p class="settings-note">
+        The repository must be public for the player to scan and stream without authentication.
+      </p>
     </div>
   </div>
 
   <div id="toast" class="toast"></div>
 
+  <!-- Keep configuration and authentication loading order unchanged -->
   <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="app-download.js"></script>
+  <script>
+    // The Android wrapper uses its own asset refresh policy. Do not let an
+    // older service-worker shell keep stale JS or logo assets in the APK.
+    if ("serviceWorker" in navigator && !/MSMIMUSICAndroid\//i.test(navigator.userAgent || "")) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js", { scope: "/" })
+          .catch(error => console.warn("MSMIMUSIC service worker is unavailable:", error));
+      });
+    }
+  </script>
+  <script src="auth.js"></script>
 </body>
 </html>
