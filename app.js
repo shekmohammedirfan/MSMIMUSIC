@@ -3199,7 +3199,7 @@
     currentPlaylist = null;
 
     const titles = {
-      all: "All Tracks",
+      all: "Discover",
       favorites: "Favorites",
       albums: "Albums",
       artists: "Artists",
