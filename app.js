@@ -455,7 +455,13 @@
   async function readMetadata(track) {
     try {
       const cached = await getCachedMetadata(track);
-      if (cached) {
+      const cacheHasAlbumData = cached && (
+        (cached.album && cached.album !== "Unknown Album") ||
+        (cached.artist && cached.artist !== "Unknown Artist") ||
+        cached.art || cached.year || cached.genre
+      );
+
+      if (cacheHasAlbumData) {
         Object.assign(track, {
           name: cached.name || track.name,
           artist: cached.artist || "Unknown Artist",
@@ -470,17 +476,30 @@
         return track;
       }
 
-      // Read the first 4 MB first. ID3v2 tags normally live here.
+      // Only read the first 1 MB for ID3 / FLAC tags and embedded album art.
+      // A 206 response is mandatory. If the host ignores Range and responds
+      // with the complete MP3, cancel the response and do not consume it.
+      const maxMetadataBytes = 1024 * 1024;
       const partialResponse = await fetch(track.url, {
-        headers: { Range: "bytes=0-4194303" },
+        headers: { Range: `bytes=0-${maxMetadataBytes - 1}` },
         cache: "force-cache"
       });
 
-      if (!partialResponse.ok) {
-        throw new Error(`HTTP ${partialResponse.status}`);
+      if (partialResponse.status !== 206) {
+        try { await partialResponse.body?.cancel(); } catch {}
+        throw new Error("This music host does not support safe partial metadata reads.");
+      }
+
+      const contentRange = partialResponse.headers.get("content-range");
+      if (contentRange && !/^bytes\\s+0-/i.test(contentRange)) {
+        try { await partialResponse.body?.cancel(); } catch {}
+        throw new Error("Unexpected metadata byte range.");
       }
 
       const partialBlob = await partialResponse.blob();
+      if (!partialBlob.size || partialBlob.size > maxMetadataBytes) {
+        throw new Error("Metadata response exceeded the 1 MB safety limit.");
+      }
 
       const partialFile = new File(
         [partialBlob],
@@ -490,56 +509,21 @@
 
       await parseTagFile(partialFile, track);
 
-      // Some tracks have a long ID3 tag or a large embedded cover image.
-      // Retry a larger byte range when the first read found the album but
-      // did not recover its picture. This avoids downloading every full song.
-      if (track.album === "Unknown Album" || !track.art) {
-        const retryEnd = Math.max(4194303, Math.min(
-          8388607,
-          Number(track.size || 8388608) - 1
-        ));
+      // Cache only useful tags. Do not cache a failed/empty tag read as this
+      // would prevent the album metadata from being retried later.
+      const hasUsefulMetadata =
+        (track.album && track.album !== "Unknown Album") ||
+        (track.artist && track.artist !== "Unknown Artist") ||
+        !!track.art || !!track.year || !!track.genre;
 
-        if (retryEnd > 4194303 && !track.art) {
-          const retryResponse = await fetch(track.url, {
-            headers: { Range: `bytes=0-${retryEnd}` },
-            cache: "force-cache"
-          });
-
-          if (!retryResponse.ok) {
-            throw new Error(`HTTP ${retryResponse.status}`);
-          }
-
-          const retryBlob = await retryResponse.blob();
-          const retryFile = new File(
-            [retryBlob],
-            track.filename,
-            { type: retryBlob.type || "audio/mpeg" }
-          );
-          await parseTagFile(retryFile, track);
-        }
-
-        // Full-file fallback only if the album tag is missing. Cover art
-        // alone is not worth downloading every complete music file.
-        if (track.album === "Unknown Album") {
-          const fullResponse = await fetch(track.url, { cache: "force-cache" });
-          if (!fullResponse.ok) throw new Error(`HTTP ${fullResponse.status}`);
-
-          const fullBlob = await fullResponse.blob();
-          const fullFile = new File(
-            [fullBlob],
-            track.filename,
-            { type: fullBlob.type || "audio/mpeg" }
-          );
-          await parseTagFile(fullFile, track);
-        }
+      if (track.metadataLoaded && hasUsefulMetadata) {
+        await saveCachedMetadata(track);
       }
-
     } catch (error) {
       console.warn("Metadata issue:", track.filename, error);
-      track.metadataError = error.message;
+      track.metadataError = error.message || "Metadata unavailable";
     }
 
-    if (track.metadataLoaded) await saveCachedMetadata(track);
     return track;
   }
 
@@ -610,34 +594,77 @@
         return;
       }
 
-      if (skipMetadataScan) {
-        setText("#connection-status", "MUSIC READY · DETAILS SKIPPED");
-        return;
-      }
+      // Apply cached tags immediately so Albums can render without waiting.
+      const cachedRecords = await Promise.all(
+        tracks.map(track => getCachedMetadata(track))
+      );
+      const uncached = [];
 
-      // Fast startup: load metadata only from the local IndexedDB cache.
-      // Never fetch song audio or ID3 byte ranges during app startup.
-      if (!skipMetadataScan) {
-        const cachedRecords = await Promise.all(tracks.map(track => getCachedMetadata(track)));
-        tracks.forEach((track, index) => {
-          const cached = cachedRecords[index];
-          if (cached) {
-            Object.assign(track, cached, {
-              metadataLoaded: true,
-              metadataCached: true
-            });
-          }
-        });
-        renderCurrentView();
-      }
+      tracks.forEach((track, index) => {
+        const cached = cachedRecords[index];
+        const useful = cached && (
+          (cached.album && cached.album !== "Unknown Album") ||
+          (cached.artist && cached.artist !== "Unknown Artist") ||
+          cached.art || cached.year || cached.genre
+        );
 
-      setText("#connection-status",
-        skipMetadataScan ? "MUSIC READY · FAST MODE" : "MUSIC READY · STREAMING");
-      console.log("MSMI MUSIC ready:", {
-        songs: tracks.length,
-        cachedMetadata: tracks.filter(track => track.metadataCached).length,
-        startupAudioDownloads: 0
+        if (useful) {
+          Object.assign(track, cached, {
+            metadataLoaded: true,
+            metadataCached: true
+          });
+        } else {
+          uncached.push(track);
+        }
       });
+
+      renderCurrentView();
+
+      // Read tags after the main library is already usable. This does not
+      // download complete audio files and never saves song blobs to storage.
+      if (uncached.length) {
+        const available = await loadTagReader();
+        if (available && !skipMetadataScan) {
+          let completed = 0;
+          const batchSize = 4;
+
+          for (let i = 0; i < uncached.length; i += batchSize) {
+            if (skipMetadataScan) break;
+
+            const batch = uncached.slice(i, i + batchSize);
+            await Promise.all(batch.map(async track => {
+              await readMetadata(track);
+              completed++;
+            }));
+
+            if (currentView === "albums") renderAlbums();
+            else if (currentView === "artists") renderArtists();
+            else if (currentView === "all") renderTracks(tracks);
+
+            setText(
+              "#connection-status",
+              `LOADING ALBUM DETAILS · ${completed}/${uncached.length}`
+            );
+          }
+        } else if (!available) {
+          console.warn("Album metadata reader could not be loaded.");
+        }
+      }
+
+      updateCounts();
+      renderCurrentView();
+      setText("#connection-status", "MUSIC LIBRARY READY");
+
+      const cachedCount = tracks.filter(track => track.metadataCached).length;
+      const albumCount = getAlbums().filter(album => album.name !== "Unknown Album").length;
+      console.log("MSMI MUSIC scan:", {
+        songs: tracks.length,
+        albums: albumCount,
+        metadataCached: cachedCount,
+        albumArt: tracks.filter(track => track.art).length,
+        fullSongsDownloadedAtStartup: 0
+      });
+
     } catch (error) {
       console.error("Library scan failed:", error);
       if (!navigator.onLine) {
@@ -990,7 +1017,9 @@
     return new Promise((resolve, reject) => {
       const request = db.transaction(OFFLINE_STORE, "readwrite").objectStore(OFFLINE_STORE).put({
         path: track.path, name: track.name, artist: track.artist, album: track.album,
-        format: track.format, blob, savedAt: Date.now()
+        format: track.format, year: track.year || "", genre: track.genre || "",
+        trackNumber: track.trackNumber || "", art: track.art || "",
+        blob, savedAt: Date.now()
       });
       request.onsuccess = () => resolve(true);
       request.onerror = () => reject(request.error);
@@ -1016,7 +1045,8 @@
         url, name: record.name || filenameTitle(record.path.split("/").pop()),
         artist: record.artist || "Unknown Artist", album: record.album || "Unknown Album",
         format: record.format || record.path.split(".").pop().toUpperCase(),
-        size: record.blob?.size || 0, art: "", year: "", trackNumber: "", genre: "",
+        size: record.blob?.size || 0, art: record.art || "", year: record.year || "",
+        trackNumber: record.trackNumber || "", genre: record.genre || "",
         metadataLoaded: true, metadataCached: true
       };
     });
@@ -2427,10 +2457,9 @@
       const target = event.target;
 
       if (target.closest("#skip-loading")) {
-        skipMetadataScan = true;
         hideLoading();
-        setText("#connection-status", "MUSIC READY · DETAILS SKIPPED");
-        toast("Loading screen skipped. Songs are ready; extra details were skipped.");
+        setText("#connection-status", "MUSIC READY · ALBUM DETAILS LOADING");
+        toast("Library opened. Album names and covers will continue loading in the background.");
         return;
       }
 
