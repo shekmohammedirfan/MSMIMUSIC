@@ -60,6 +60,12 @@
   let multiSelectMode = false;
   let downloadBusy = false;
   const offlineObjectURLs = new Map();
+  const offlineDownloadedPaths = new Set();
+  const downloadingTracks = new Set();
+  let offlineStatusReady = false;
+  let offlineStatusPromise = null;
+  let metadataReadCount = 0;
+  let metadataReadTotal = 0;
   const OFFLINE_DB = "MSMIMusicOffline";
   const OFFLINE_STORE = "audio";
   let offlineDBPromise = null;
@@ -340,6 +346,35 @@
     }
   }
 
+  async function getCachedMetadataBatch(trackList) {
+    const result = new Map();
+    try {
+      const db = await openMetadataDB();
+      if (!db) return result;
+      await new Promise(resolve => {
+        try {
+          const transaction = db.transaction(METADATA_STORE_NAME, "readonly");
+          const request = transaction.objectStore(METADATA_STORE_NAME).getAll();
+          request.onsuccess = () => {
+            (request.result || []).forEach(record => {
+              if (record?.key) result.set(record.key, record.metadata || null);
+            });
+            resolve();
+          };
+          request.onerror = resolve;
+          transaction.onabort = resolve;
+          transaction.onerror = resolve;
+        } catch (error) {
+          console.warn("Bulk metadata cache read failed:", error);
+          resolve();
+        }
+      });
+    } catch (error) {
+      console.warn("Bulk metadata cache unavailable:", error);
+    }
+    return result;
+  }
+
   async function saveCachedMetadata(track) {
     try {
       const db = await openMetadataDB();
@@ -482,9 +517,9 @@
     });
   }
 
-  async function readMetadata(track) {
+  async function readMetadata(track, cachedRecord = undefined) {
     try {
-      const cached = await getCachedMetadata(track);
+      const cached = cachedRecord === undefined ? await getCachedMetadata(track) : cachedRecord;
       const cacheHasAlbumData = cached &&
         cached.album && cached.album !== "Unknown Album";
 
@@ -503,38 +538,36 @@
         return track;
       }
 
-      // Only read the first 1 MB for ID3 / FLAC tags and embedded album art.
-      // A 206 response is mandatory. If the host ignores Range and responds
-      // with the complete MP3, cancel the response and do not consume it.
-      const maxMetadataBytes = 1024 * 1024;
-      const partialResponse = await fetch(track.url, {
-        headers: { Range: `bytes=0-${maxMetadataBytes - 1}` },
-        cache: "force-cache"
-      });
+      // Read a compact prefix first. Retry with a larger prefix only when
+      // the album tag was not recovered from the first 512 KB.
+      const readTagRange = async maxBytes => {
+        const partialResponse = await fetch(track.url, {
+          headers: { Range: `bytes=0-${maxBytes - 1}` },
+          cache: "force-cache"
+        });
+        if (partialResponse.status !== 206) {
+          try { await partialResponse.body?.cancel(); } catch {}
+          throw new Error("The music host did not return a safe partial metadata response.");
+        }
+        const contentRange = partialResponse.headers.get("content-range");
+        if (contentRange && !contentRange.startsWith("bytes 0-")) {
+          try { await partialResponse.body?.cancel(); } catch {}
+          throw new Error("Unexpected metadata byte range.");
+        }
+        const partialBlob = await partialResponse.blob();
+        if (!partialBlob.size || partialBlob.size > maxBytes) {
+          throw new Error("Metadata response exceeded its byte limit.");
+        }
+        const partialFile = new File([partialBlob], track.filename, {
+          type: partialBlob.type || "audio/mpeg"
+        });
+        await parseTagFile(partialFile, track);
+      };
 
-      if (partialResponse.status !== 206) {
-        try { await partialResponse.body?.cancel(); } catch {}
-        throw new Error("This music host does not support safe partial metadata reads.");
+      await readTagRange(512 * 1024);
+      if (!track.album || track.album === "Unknown Album") {
+        await readTagRange(1024 * 1024);
       }
-
-      const contentRange = partialResponse.headers.get("content-range");
-      if (contentRange && !/^bytes\s+0-/i.test(contentRange)) {
-        try { await partialResponse.body?.cancel(); } catch {}
-        throw new Error("Unexpected metadata byte range.");
-      }
-
-      const partialBlob = await partialResponse.blob();
-      if (!partialBlob.size || partialBlob.size > maxMetadataBytes) {
-        throw new Error("Metadata response exceeded the 1 MB safety limit.");
-      }
-
-      const partialFile = new File(
-        [partialBlob],
-        track.filename,
-        { type: partialBlob.type || "audio/mpeg" }
-      );
-
-      await parseTagFile(partialFile, track);
 
       // Cache only useful tags. Do not cache a failed/empty tag read as this
       // would prevent the album metadata from being retried later.
@@ -556,7 +589,7 @@
      LIBRARY SCAN
   ======================================================== */
 
-  async function scanLibrary() {
+  async function scanLibrary(forceRemote = false) {
     if (scanning) return;
     scanning = true;
     skipMetadataScan = false;
@@ -567,25 +600,41 @@
     try {
       makeURLs();
 
-      const prefix = folder.replace(/^\/|\/$/g, "") + "/";
+      const prefix = String(folder || "").split("/").filter(Boolean).join("/") + "/";
       const extensions = ["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"];
       let files = [];
       let treeError = null;
 
-      // Get the live catalog first; use the committed manifest if the
-      // GitHub API is rate-limited or unavailable on a mobile network.
-      try {
-        const response = await fetch(api, { cache: "no-store" });
-        if (!response.ok) throw new Error(`GitHub API ${response.status}`);
-        const data = await response.json();
-        files = (data.tree || []).filter(item => {
-          if (item.type !== "blob" || !item.path.startsWith(prefix)) return false;
-          const ext = item.path.split(".").pop().toLowerCase();
-          return extensions.includes(ext);
-        });
-      } catch (error) {
-        treeError = error;
-        console.warn("GitHub tree API unavailable; trying the music manifest.", error);
+      // Use the small static catalog for fast startup. Manual Refresh queries
+      // GitHub live so newly uploaded songs can still be discovered.
+      if (!forceRemote) {
+        try {
+          const manifestResponse = await fetch("music-library.json", { cache: "force-cache" });
+          if (manifestResponse.ok) {
+            const manifestData = await manifestResponse.json();
+            files = (manifestData.songs || []).filter(item => {
+              if (!item.path || !item.path.startsWith(prefix)) return false;
+              return extensions.includes(item.path.split(".").pop().toLowerCase());
+            });
+          }
+        } catch (error) {
+          console.warn("Fast music catalog unavailable; checking GitHub.", error);
+        }
+      }
+
+      if (forceRemote || !files.length) {
+        try {
+          const response = await fetch(api, { cache: "no-store" });
+          if (!response.ok) throw new Error(`GitHub API ${response.status}`);
+          const data = await response.json();
+          files = (data.tree || []).filter(item => {
+            if (item.type !== "blob" || !item.path.startsWith(prefix)) return false;
+            return extensions.includes(item.path.split(".").pop().toLowerCase());
+          });
+        } catch (error) {
+          treeError = error;
+          console.warn("GitHub tree API unavailable; trying the music manifest.", error);
+        }
       }
 
       if (!files.length) {
@@ -596,8 +645,7 @@
         const manifestData = await manifestResponse.json();
         files = (manifestData.songs || []).filter(item => {
           if (!item.path || !item.path.startsWith(prefix)) return false;
-          const ext = item.path.split(".").pop().toLowerCase();
-          return extensions.includes(ext);
+          return extensions.includes(item.path.split(".").pop().toLowerCase());
         });
       }
 
@@ -636,60 +684,43 @@
         return;
       }
 
-      // Apply cached tags immediately so Albums can render without waiting.
-      const cachedRecords = await Promise.all(
-        tracks.map(track => getCachedMetadata(track))
-      );
+      // Restore all cached metadata with one IndexedDB read.
+      const cachedMetadata = await getCachedMetadataBatch(tracks);
       const uncached = [];
-
-      tracks.forEach((track, index) => {
-        const cached = cachedRecords[index];
-        const useful = cached &&
-          cached.album && cached.album !== "Unknown Album";
-
-        if (useful) {
-          Object.assign(track, cached, {
-            metadataLoaded: true,
-            metadataCached: true
-          });
-        } else {
-          uncached.push(track);
-        }
+      tracks.forEach(track => {
+        const cached = cachedMetadata.get(metadataCacheKey(track));
+        const useful = cached && cached.album && cached.album !== "Unknown Album";
+        if (useful) Object.assign(track, cached, { metadataLoaded: true, metadataCached: true });
+        else uncached.push(track);
       });
 
+      metadataReadCount = 0;
+      metadataReadTotal = uncached.length;
       renderCurrentView();
 
-      // Read tags after the main library is already usable. This does not
-      // download complete audio files and never saves song blobs to storage.
+      // Metadata loads in parallel batches after playable songs are displayed.
       if (uncached.length) {
         const available = await loadTagReader();
         if (available && !skipMetadataScan) {
-          let completed = 0;
-          const batchSize = 4;
-
+          const batchSize = 8;
           for (let i = 0; i < uncached.length; i += batchSize) {
             if (skipMetadataScan) break;
-
             const batch = uncached.slice(i, i + batchSize);
             await Promise.all(batch.map(async track => {
-              await readMetadata(track);
-              completed++;
+              await readMetadata(track, null);
+              metadataReadCount++;
             }));
-
             if (currentView === "albums") renderAlbums();
             else if (currentView === "artists") renderArtists();
             else if (currentView === "all") renderTracks(tracks);
-
-            setText(
-              "#connection-status",
-              `LOADING ALBUM DETAILS · ${completed}/${uncached.length}`
-            );
+            else if (currentView === "album-detail" && currentAlbum) renderTracks(currentAlbum.tracks);
+            setText("#connection-status", `LOADING ALBUM DETAILS · ${metadataReadCount}/${metadataReadTotal}`);
           }
         } else if (!available) {
           console.warn("Album metadata reader could not be loaded.");
         }
       }
-
+      metadataReadTotal = 0;
       updateCounts();
       renderCurrentView();
       setText("#connection-status", "MUSIC LIBRARY READY");
@@ -782,7 +813,7 @@
   function cover(track, className = "track-cover") {
     if (track?.art) {
       return `<img class="${className}" src="${track.art}"
-        alt="${escapeHTML(track.album)}" loading="lazy">`;
+        alt="${escapeHTML(track.album)}" loading="lazy" decoding="async" fetchpriority="low">`
     }
 
     return `<div class="${className} generated-cover">♫</div>`;
@@ -978,6 +1009,14 @@
      TRACK LIST AND SONG OPTIONS
   ======================================================== */
 
+  function offlineStatusMarkup(track) {
+    const path = track?.path || "";
+    if (downloadingTracks.has(path)) return '<span class="offline-track-status is-downloading" title="Download in progress">↓ SAVING</span>';
+    if (offlineDownloadedPaths.has(path)) return '<span class="offline-track-status is-offline" title="Saved on this device">✓ OFFLINE</span>';
+    if (!offlineStatusReady) return '<span class="offline-track-status is-checking" title="Checking device storage">CHECKING</span>';
+    return '<span class="offline-track-status is-online" title="Not downloaded; plays through internet streaming">NOT SAVED</span>';
+  }
+
   function renderTracks(list) {
     const container = $("#track-list");
     if (!container) return;
@@ -1018,7 +1057,7 @@
 
           <button class="track-duration" data-play="${index}">▶</button>
           <button class="song-more" data-song-menu="${index}" title="More options">•••</button>
-          <span class="offline-track-mark ${offlineObjectURLs.has(track.path) ? "is-offline" : ""}" title="${offlineObjectURLs.has(track.path) ? "Available offline" : "Online only"}">${offlineObjectURLs.has(track.path) ? "✓" : ""}</span>
+          ${offlineStatusMarkup(track)}
         </div>
       `;
     }).join("");
@@ -1074,8 +1113,37 @@
     });
   }
 
+  async function listOfflinePaths() {
+    const db = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(OFFLINE_STORE, "readonly").objectStore(OFFLINE_STORE).getAllKeys();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function refreshOfflineStatus() {
+    if (offlineStatusPromise) return offlineStatusPromise;
+    offlineStatusPromise = (async () => {
+      try {
+        const paths = await listOfflinePaths();
+        offlineDownloadedPaths.clear();
+        paths.forEach(path => offlineDownloadedPaths.add(String(path)));
+      } catch (error) {
+        console.warn("Offline status could not be read:", error);
+      } finally {
+        offlineStatusReady = true;
+      }
+      return offlineDownloadedPaths;
+    })();
+    return offlineStatusPromise;
+  }
+
   async function restoreOfflineLibrary() {
     const records = await listOfflineRecords();
+    offlineDownloadedPaths.clear();
+    records.forEach(record => offlineDownloadedPaths.add(record.path));
+    offlineStatusReady = true;
     tracks = records.map((record, index) => {
       const url = URL.createObjectURL(record.blob);
       offlineObjectURLs.set(record.path, url);
@@ -1106,12 +1174,14 @@
   }
 
   async function isTrackOffline(track) {
-    try { return !!(await getOfflineRecord(track.path)); } catch { return false; }
+    await refreshOfflineStatus();
+    return offlineDownloadedPaths.has(track.path);
   }
 
   async function downloadTracksOffline(list, label = "songs") {
     if (downloadBusy) return;
     if (!list.length) { toast("There are no songs to download."); return; }
+    await refreshOfflineStatus();
     downloadBusy = true;
     let completed = 0, skipped = 0, failed = 0;
     showLoading("Preparing offline downloads...");
@@ -1119,40 +1189,46 @@
       for (let i = 0; i < list.length; i += 3) {
         const batch = list.slice(i, i + 3);
         await Promise.all(batch.map(async track => {
+          if (offlineDownloadedPaths.has(track.path)) { skipped++; return; }
+          downloadingTracks.add(track.path);
           try {
-            if (await isTrackOffline(track)) { skipped++; return; }
             const response = await fetch(track.url, { mode: "cors", cache: "force-cache" });
             if (!response.ok) throw new Error("HTTP " + response.status);
             const blob = await response.blob();
             if (!blob.size) throw new Error("Empty audio file");
             await saveOfflineTrack(track, blob);
+            offlineDownloadedPaths.add(track.path);
             completed++;
           } catch (error) {
             failed++;
             console.warn("Offline download failed:", track.path, error);
+          } finally {
+            downloadingTracks.delete(track.path);
           }
         }));
+        renderCurrentView();
         showLoading(`Downloading ${label}: ${Math.min(i + batch.length, list.length)} / ${list.length}`);
       }
       toast(`Offline save complete: ${completed} downloaded, ${skipped} already saved, ${failed} failed.`);
-      renderCurrentView();
     } catch (error) {
       console.error(error);
       toast("Offline storage is unavailable. Check device storage and browser permissions.");
     } finally {
+      downloadingTracks.clear();
       downloadBusy = false;
       hideLoading();
+      renderCurrentView();
     }
   }
 
   async function showOfflineOptions() {
-    const saved = [];
-    for (const track of tracks) if (await isTrackOffline(track)) saved.push(track);
+    await refreshOfflineStatus();
+    const savedCount = tracks.filter(track => offlineDownloadedPaths.has(track.path)).length;
     showModal(`
       <div class="eyebrow">LISTEN WITHOUT INTERNET</div>
       <h2>Offline music</h2>
       <p>Save audio files on this device. Downloads use device storage and are available offline only in this browser/app on this device.</p>
-      <div class="offline-modal-summary"><strong>${saved.length}</strong><span>of ${tracks.length} songs saved on this device</span></div>
+      <div class="offline-modal-summary"><strong>${savedCount}</strong><span>of ${tracks.length} songs saved on this device</span></div>
       <button class="msmi-action" data-offline-all>⇩ Download all songs (${tracks.length})</button>
       <button class="msmi-action" data-offline-selected>☑ Download selected songs (${selectedTracks.size})</button>
       <button class="msmi-action" data-offline-my-playlists>♫ Download a playlist</button>
@@ -1170,6 +1246,8 @@
     });
     offlineObjectURLs.forEach(url => URL.revokeObjectURL(url));
     offlineObjectURLs.clear();
+    offlineDownloadedPaths.clear();
+    offlineStatusReady = true;
     closeModal();
     toast("Offline downloads removed from this device.");
     renderCurrentView();
@@ -2380,23 +2458,42 @@
 
   function renderAlbums() {
     const container = $("#track-list");
+    if (!container) return;
     const albums = getAlbums();
+    const loadingNote = metadataReadTotal > metadataReadCount
+      ? `<div class="album-loading-note">Album details are loading in the background · ${metadataReadCount}/${metadataReadTotal}</div>`
+      : "";
 
     container.innerHTML = `
+      ${loadingNote}
       <div class="msmi-collection-grid">
-        ${albums.map((album, i) => `
-          <button class="msmi-collection-card album-image-card" data-album-index="${i}">
-            ${album.art
-              ? `<img class="album-cover-image" src="${album.art}" alt="${escapeHTML(album.name)} cover art" loading="lazy" decoding="async">`
-              : `<div class="collection-placeholder album-cover-fallback"><span>♫</span><small>${escapeHTML(album.name.slice(0, 28))}</small></div>`}
-            <strong>${escapeHTML(album.name)}</strong>
-            <span>${escapeHTML(album.artist)}</span>
-            <small>${album.tracks.length} SONGS · ${escapeHTML(album.year)}</small>
-          </button>
-        `).join("")}
+        ${albums.map((album, i) => {
+          const offlineCount = album.tracks.filter(track => offlineDownloadedPaths.has(track.path)).length;
+          const downloadingCount = album.tracks.filter(track => downloadingTracks.has(track.path)).length;
+          let offlineLabel = !offlineStatusReady
+            ? "CHECKING DEVICE"
+            : downloadingCount
+              ? `DOWNLOADING ${offlineCount + downloadingCount}/${album.tracks.length}`
+              : offlineCount === album.tracks.length
+                ? `✓ OFFLINE READY · ${offlineCount}/${album.tracks.length}`
+                : `OFFLINE ${offlineCount}/${album.tracks.length}`;
+          const offlineClass = offlineCount === album.tracks.length && offlineStatusReady
+            ? "is-offline"
+            : downloadingCount ? "is-downloading" : "";
+          return `
+            <button class="msmi-collection-card album-image-card" data-album-index="${i}">
+              ${album.art
+                ? `<img class="album-cover-image" src="${album.art}" alt="${escapeHTML(album.name)} cover art" loading="lazy" decoding="async" fetchpriority="low">`
+                : `<div class="collection-placeholder album-cover-fallback"><span>♫</span><small>${escapeHTML(album.name.slice(0, 28))}</small></div>`}
+              <strong>${escapeHTML(album.name)}</strong>
+              <span>${escapeHTML(album.artist)}</span>
+              <span class="album-offline-status ${offlineClass}">${escapeHTML(offlineLabel)}</span>
+              <small>${album.tracks.length} SONGS · ${escapeHTML(album.year)}</small>
+            </button>
+          `;
+        }).join("")}
       </div>
     `;
-
     setText("#track-count", String(albums.length));
   }
 
@@ -2516,7 +2613,7 @@
     }));
 
     $("#settings-modal")?.classList.add("hidden");
-    scanLibrary();
+    scanLibrary(true);
   }
 
   function loadSettings() {
@@ -2814,7 +2911,7 @@
       }
       if (target.closest("#settings-save")) saveSettings();
       if (target.closest("#refresh-button") ||
-          target.closest("#empty-refresh")) scanLibrary();
+          target.closest("#empty-refresh")) scanLibrary(true);
 
       if (target.closest("#explore-button")) {
         $("#library-section")?.scrollIntoView({ behavior: "smooth" });
@@ -3081,6 +3178,10 @@
     });
 
     audio.volume = Number($("#volume")?.value ?? 0.8);
+
+    refreshOfflineStatus().then(() => {
+      if (tracks.length) renderCurrentView();
+    });
 
     setText("#connection-status", "CONNECTED");
     setText("#msmi-user-label",
