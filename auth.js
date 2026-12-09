@@ -553,11 +553,58 @@
   }
 
   /* ========================================================
+     SESSION RESTORE + SIGN OUT
+  ======================================================== */
+
+  window.MSMI_LOGOUT = async function () {
+    const playerAudio = document.querySelector("#audio-player");
+    if (playerAudio) {
+      playerAudio.pause();
+      playerAudio.removeAttribute("src");
+    }
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+
+    ["msmi-username", "msmi-role", "msmi-user-id"].forEach(key =>
+      sessionStorage.removeItem(key)
+    );
+    window.MSMI_PROFILE = null;
+    window.location.replace(window.location.pathname);
+  };
+
+  async function restoreExistingSession() {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      console.warn("Could not restore Supabase session:", error);
+      return;
+    }
+
+    const user = data?.session?.user;
+    if (!user) return;
+
+    try {
+      const userProfile = await getApprovedProfile(user.id);
+      saveUserSession(user, userProfile);
+      startMusicPlayer();
+    } catch (restoreError) {
+      console.warn("Saved session is no longer approved:", restoreError);
+      await supabase.auth.signOut();
+      message(
+        restoreError.message || "Your session is no longer approved. Contact the admin.",
+        "error"
+      );
+    }
+  }
+
+  /* ========================================================
      INITIALIZE
   ======================================================== */
 
   renderMode();
+  restoreExistingSession();
 
   console.log("MSMI MUSIC authentication initialized.");
+
+
 
 })();
