@@ -4364,3 +4364,9 @@ body.expanded-player-open { overflow:hidden; }
 .msmi-smart-playlist-card .playlist-art { font-size:48px; }
 .recently-added-detail { margin-bottom:18px; }
 .recently-added-track-grid { margin-top:12px; }
+
+
+/* Recently Added cards open the complete matching album tracklist */
+.recently-added-song-card { text-align:left; cursor:pointer; }
+.recently-added-song-card .recent-song-album { color:var(--muted,#a99bbd); font-size:11px; line-height:1.35; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.recently-added-song-card .discover-track-art i { opacity:1; }
