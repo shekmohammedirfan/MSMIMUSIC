@@ -47,6 +47,10 @@
   let activeFilter = "all";
   let currentAdminTab = "accounts";
   let lastPlaybackSave = 0;
+  let audioContext = null;
+  let audioSourceNode = null;
+  let audioFilters = null;
+  let audioPreset = "balanced";
 
   const $ = (selector) => document.querySelector(selector);
 
@@ -80,6 +84,97 @@
     const m = Math.floor(seconds / 60);
     const s = Math.floor(seconds % 60);
     return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  const AUDIO_PRESETS = {
+    original: { label: "Original", bass: 0, mids: 0, treble: 0 },
+    balanced: { label: "Balanced", bass: 1.2, mids: 0.4, treble: 1.1 },
+    bass: { label: "Bass boost", bass: 3.2, mids: 0.2, treble: 0.8 },
+    vocal: { label: "Vocal clarity", bass: -0.8, mids: 2.1, treble: 1.2 },
+    bright: { label: "Bright", bass: 0.2, mids: 0.8, treble: 2.2 }
+  };
+
+  function setAudioPreset(name, notify = false) {
+    audioPreset = Object.prototype.hasOwnProperty.call(AUDIO_PRESETS, name)
+      ? name
+      : "balanced";
+    const preset = AUDIO_PRESETS[audioPreset];
+
+    if (audioFilters) {
+      audioFilters.bass.gain.setTargetAtTime(preset.bass, audioContext.currentTime, 0.06);
+      audioFilters.mids.gain.setTargetAtTime(preset.mids, audioContext.currentTime, 0.06);
+      audioFilters.treble.gain.setTargetAtTime(preset.treble, audioContext.currentTime, 0.06);
+    }
+
+    const selector = $("#audio-preset");
+    if (selector) selector.value = audioPreset;
+
+    setText(
+      "#audio-quality-status",
+      audioPreset === "original"
+        ? "Original file playback · no EQ applied"
+        : `${preset.label} EQ active · source file is unchanged`
+    );
+
+    try { localStorage.setItem("msmi-audio-preset", audioPreset); } catch {}
+    if (notify) toast(`${preset.label} audio profile selected.`);
+  }
+
+  function ensureAudioProcessing() {
+    if (audioSourceNode) return true;
+
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) {
+      setText("#audio-quality-status", "Audio EQ is not supported by this browser.");
+      return false;
+    }
+
+    try {
+      // CORS is set before the first audio URL is assigned so the media
+      // element can safely feed the Web Audio processing graph.
+      audio.crossOrigin = "anonymous";
+      audioContext = new AudioContextClass();
+      audioSourceNode = audioContext.createMediaElementSource(audio);
+
+      const bass = audioContext.createBiquadFilter();
+      bass.type = "lowshelf";
+      bass.frequency.value = 120;
+
+      const mids = audioContext.createBiquadFilter();
+      mids.type = "peaking";
+      mids.frequency.value = 1100;
+      mids.Q.value = 0.85;
+
+      const treble = audioContext.createBiquadFilter();
+      treble.type = "highshelf";
+      treble.frequency.value = 7200;
+
+      const headroom = audioContext.createGain();
+      headroom.gain.value = 0.92;
+
+      audioSourceNode.connect(bass);
+      bass.connect(mids);
+      mids.connect(treble);
+      treble.connect(headroom);
+      headroom.connect(audioContext.destination);
+
+      audioFilters = { bass, mids, treble, headroom };
+      setAudioPreset(audioPreset);
+      return true;
+    } catch (error) {
+      console.warn("MSMIMUSIC audio enhancer could not start:", error);
+      setText("#audio-quality-status", "EQ unavailable · playing the original audio.");
+      return false;
+    }
+  }
+
+  async function resumeAudioProcessing() {
+    if (!audioContext || audioContext.state === "running") return;
+    try {
+      await audioContext.resume();
+    } catch (error) {
+      console.warn("Audio context resume was blocked:", error);
+    }
   }
 
   function makeURLs() {
@@ -749,6 +844,17 @@
                 <button id="expanded-next" aria-label="Next">▶|</button>
                 <button id="expanded-repeat" aria-label="Repeat">↻</button>
               </div>
+              <div class="audio-enhancer">
+                <label for="audio-preset">AUDIO ENHANCER</label>
+                <select id="audio-preset" aria-label="Audio quality profile">
+                  <option value="original">Original audio</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="bass">Bass boost</option>
+                  <option value="vocal">Vocal clarity</option>
+                  <option value="bright">Bright detail</option>
+                </select>
+                <small id="audio-quality-status">Balanced EQ · source file is unchanged</small>
+              </div>
             </div>
             <aside class="expanded-queue">
               <div class="queue-heading"><div><span class="eyebrow">UP NEXT</span><h2>Play queue</h2></div><span id="expanded-queue-count">0 songs</span></div>
@@ -954,6 +1060,8 @@
     if (index < 0 || index >= tracks.length) return;
 
     const track = tracks[index];
+    ensureAudioProcessing();
+    await resumeAudioProcessing();
     currentIndex = index;
     updateNowPlayingDetails();
     highlightCurrentTrack();
@@ -999,6 +1107,7 @@
 
     if (audio.paused) {
       try {
+        await resumeAudioProcessing();
         await audio.play();
       } catch (error) {
         console.error(error);
@@ -1591,7 +1700,7 @@
     const container = $("#track-list");
     if (!container) return;
 
-    const allowedTabs = ["accounts", "users", "songs", "feedback"];
+    const allowedTabs = ["accounts", "users", "songs", "feedback", "access"];
     if (!allowedTabs.includes(currentAdminTab)) currentAdminTab = "accounts";
 
     container.innerHTML = `
@@ -1608,6 +1717,7 @@
         <button class="admin-tab ${currentAdminTab === "users" ? "active" : ""}" data-admin-tab="users">Users</button>
         <button class="admin-tab ${currentAdminTab === "songs" ? "active" : ""}" data-admin-tab="songs">Song requests</button>
         <button class="admin-tab ${currentAdminTab === "feedback" ? "active" : ""}" data-admin-tab="feedback">Feedback</button>
+        <button class="admin-tab ${currentAdminTab === "access" ? "active" : ""}" data-admin-tab="access">Access code</button>
       </div>
       <div id="admin-request-content" class="admin-request-list">
         <div class="loading-state"><div class="loader"></div><p>Loading management data...</p></div>
@@ -1719,6 +1829,50 @@
       return;
     }
 
+    if (currentAdminTab === "access") {
+      const { data: enabled, error } = await supabase.rpc(
+        "msmimusic_get_registration_code_status"
+      );
+
+      if (error) {
+        content.innerHTML = `
+          <div class="admin-empty-state">
+            <h3>Registration code settings unavailable</h3>
+            <p>${escapeHTML(error.message)}</p>
+            <small>Run supabase_registration_code.sql in the Supabase SQL Editor, then refresh this panel.</small>
+          </div>`;
+        return;
+      }
+
+      content.innerHTML = `
+        <section class="registration-code-panel">
+          <div class="eyebrow">NEW MEMBER ACCESS</div>
+          <h3>Common registration code</h3>
+          <p>Set one shared code that new members must enter when requesting an account. Existing members can continue to sign in normally. New accounts still need admin approval.</p>
+          <div class="registration-code-state ${enabled ? "enabled" : "disabled"}">
+            <span class="registration-code-state-dot"></span>
+            Common code is ${enabled ? "ENABLED" : "DISABLED"}
+          </div>
+          <label for="admin-registration-code">New common access code</label>
+          <input
+            id="admin-registration-code"
+            type="password"
+            minlength="8"
+            maxlength="128"
+            autocomplete="new-password"
+            placeholder="Enter a new code (minimum 8 characters)"
+          >
+          <small class="registration-code-hint">For security, the saved code is stored as a SHA-256 hash and cannot be displayed again. Enter a new value to replace it.</small>
+          <div class="registration-code-actions">
+            <button class="approve-action" data-registration-code-action="save">SAVE / CHANGE CODE</button>
+            <button class="reject-action" data-registration-code-action="disable" ${enabled ? "" : "disabled"}>DISABLE CODE</button>
+          </div>
+          <p class="registration-code-note">Share the current code only with people you want to allow to request an account.</p>
+        </section>`;
+      setText("#track-count", enabled ? "CODE ON" : "CODE OFF");
+      return;
+    }
+
     const { data, error } = await supabase
       .from("music_feedback")
       .select("*")
@@ -1783,6 +1937,45 @@
       return;
     }
     toast(status === "blocked" ? "User blocked. They will be denied on their next request." : "User unblocked.");
+    await renderAdminRequests();
+  }
+
+  async function handleRegistrationCodeAction(action) {
+    if (!isAdmin) return;
+
+    const input = $("#admin-registration-code");
+    let value = "";
+
+    if (action === "save") {
+      value = input?.value.trim() || "";
+      if (value.length < 8 || value.length > 128) {
+        toast("The common access code must be 8–128 characters.");
+        input?.focus();
+        return;
+      }
+    } else if (action !== "disable") {
+      return;
+    }
+
+    const { data, error } = await supabase.rpc(
+      "msmimusic_set_registration_code",
+      { p_code: value }
+    );
+
+    if (error) {
+      console.error("Registration code update failed:", error);
+      toast("Could not update the common code. Check the registration-code SQL migration: " + error.message);
+      return;
+    }
+
+    if (data !== true) {
+      toast("The common access code was not updated.");
+      return;
+    }
+
+    toast(action === "disable"
+      ? "Common registration code disabled. Existing members can still log in."
+      : "Common registration code saved. The previous code is no longer valid.");
     await renderAdminRequests();
   }
 
@@ -2042,10 +2235,16 @@
         return;
       }
 
+      const registrationCodeAction = target.closest("[data-registration-code-action]");
+      if (registrationCodeAction && isAdmin) {
+        await handleRegistrationCodeAction(registrationCodeAction.dataset.registrationCodeAction);
+        return;
+      }
+
       const adminTab = target.closest("[data-admin-tab]");
       if (adminTab && isAdmin) {
         const tab = adminTab.dataset.adminTab;
-        currentAdminTab = ["accounts", "users", "songs", "feedback"].includes(tab) ? tab : "accounts";
+        currentAdminTab = ["accounts", "users", "songs", "feedback", "access"].includes(tab) ? tab : "accounts";
         await renderAdminRequests();
         return;
       }
@@ -2337,6 +2536,12 @@
       audio.volume = Number(event.target.value);
     });
 
+    $("#audio-preset")?.addEventListener("change", event => {
+      ensureAudioProcessing();
+      setAudioPreset(event.target.value, true);
+      resumeAudioProcessing();
+    });
+
     $("#search")?.addEventListener("input", event => {
       const query = event.target.value.trim().toLowerCase();
 
@@ -2434,7 +2639,12 @@
 
     loadSettings();
     loadFavorites();
+    try {
+      audioPreset = localStorage.getItem("msmi-audio-preset") || "balanced";
+    } catch {}
+    audio.crossOrigin = "anonymous";
     installUI();
+    setAudioPreset(audioPreset);
     bindEvents();
     applyResponsiveMode();
     window.addEventListener("resize", applyResponsiveMode, { passive: true });
