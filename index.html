@@ -9,6 +9,7 @@
   <title>MSMI MUSIC | Your Sound. Your World.</title>
 
   <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="/msmi-logo.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -18,7 +19,7 @@
   <div class="app-shell">
     <aside class="sidebar">
       <a class="brand" href="#" aria-label="MSMI Music home">
-        <span class="brand-icon">M</span>
+        <img class="brand-icon" src="/msmi-logo.svg" alt="" width="43" height="43">
         <span class="brand-name">MSMI <span class="purple">MUSIC</span></span>
       </a>
 
@@ -62,7 +63,7 @@
     <main class="main-content">
       <header class="topbar">
         <div class="mobile-brand">
-          <span class="mobile-brand-icon">M</span>
+          <img class="mobile-brand-icon" src="/msmi-logo.svg" alt="" width="30" height="30">
           MSMI <span class="purple">MUSIC</span>
         </div>
 
@@ -135,6 +136,21 @@
         </div>
 
         <div class="hero-bottom-glow"></div>
+      </section>
+
+      <section class="app-download-section" id="app-download-section" aria-label="Download MSMIMUSIC player app">
+        <div class="app-download-card">
+          <img class="app-download-logo" src="/msmi-logo.svg" alt="" width="58" height="58">
+          <div class="app-download-copy">
+            <span class="eyebrow">MSMIMUSIC · ANDROID APP</span>
+            <h2>Take your music with you.</h2>
+            <p>Download the MSMIMUSIC player app for your Android device.</p>
+            <small data-app-download-status aria-live="polite">The app installer will appear here when uploaded to GitHub's APP folder.</small>
+          </div>
+          <button class="app-download-button" type="button" data-msmi-app-download>
+            <span aria-hidden="true">⇩</span> DOWNLOAD APP
+          </button>
+        </div>
       </section>
 
       <section class="library-section" id="library-section">
@@ -270,6 +286,15 @@
   <!-- Keep configuration and authentication loading order unchanged -->
   <script src="config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="app-download.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js", { scope: "/" })
+          .catch(error => console.warn("MSMIMUSIC logo cache is unavailable:", error));
+      });
+    }
+  </script>
   <script src="auth.js"></script>
 </body>
 </html>
