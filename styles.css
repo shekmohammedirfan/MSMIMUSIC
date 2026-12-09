@@ -3484,3 +3484,100 @@ body.expanded-player-open { overflow:hidden; }
     padding:9px;
   }
 }
+
+
+/* MSMIMUSIC common registration code administration */
+.auth-access-code-wrap { display:none; margin-top:15px; }
+.auth-access-code-wrap label,
+.registration-code-panel label,
+.audio-enhancer label {
+  display:block;
+  margin:0 0 8px;
+  color:#c9b9df;
+  font-size:9px;
+  font-weight:900;
+  letter-spacing:1.4px;
+}
+.auth-access-code-wrap input,
+.registration-code-panel input {
+  width:100%;
+  height:46px;
+  padding:0 13px;
+  color:#fff;
+  background:#0e0a19;
+  border:1px solid rgba(183,132,255,.24);
+  border-radius:9px;
+  outline:none;
+  font-size:12px;
+}
+.auth-access-code-wrap small {
+  display:block;
+  margin-top:6px;
+  color:#9689a6;
+  font-size:9px;
+  line-height:1.5;
+}
+.registration-code-panel {
+  display:grid;
+  gap:12px;
+  max-width:680px;
+  padding:20px;
+  background:linear-gradient(145deg,#19112a,#100c1c);
+  border:1px solid var(--border);
+  border-radius:16px;
+}
+.registration-code-panel h3 { color:#fff; font:800 22px "Outfit",sans-serif; }
+.registration-code-panel > p { color:#afa2c1; font-size:11px; line-height:1.7; }
+.registration-code-state {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  width:max-content;
+  max-width:100%;
+  padding:8px 11px;
+  border:1px solid var(--border);
+  border-radius:8px;
+  color:#d2c2e4;
+  font-size:9px;
+  font-weight:900;
+  letter-spacing:.8px;
+}
+.registration-code-state-dot { width:8px; height:8px; border-radius:50%; background:#8c7d9c; }
+.registration-code-state.enabled { color:#8ce8b8; border-color:#39c88c45; background:#39c88c12; }
+.registration-code-state.enabled .registration-code-state-dot { background:#39d58d; box-shadow:0 0 12px #39d58d88; }
+.registration-code-actions { display:flex; flex-wrap:wrap; gap:9px; }
+.registration-code-actions button { min-height:42px; padding:0 14px; border-radius:9px; font-size:9px; font-weight:900; }
+.registration-code-actions button:disabled { opacity:.4; cursor:not-allowed; }
+.registration-code-hint,.registration-code-note { color:#988da8; font-size:9px; line-height:1.6; }
+.audio-enhancer {
+  width:min(100%,560px);
+  display:grid;
+  grid-template-columns:auto minmax(140px,220px);
+  align-items:center;
+  gap:8px 13px;
+  margin-top:19px;
+  padding:13px 15px;
+  border:1px solid rgba(183,122,255,.22);
+  border-radius:12px;
+  background:rgba(255,255,255,.045);
+}
+.audio-enhancer label { margin:0; }
+.audio-enhancer select {
+  width:100%;
+  min-height:38px;
+  padding:0 10px;
+  color:#f4edff;
+  background:#100b1d;
+  border:1px solid rgba(183,122,255,.32);
+  border-radius:8px;
+  font:700 10px "DM Sans",sans-serif;
+}
+.audio-enhancer select option { color:#fff; background:#171027; }
+.audio-enhancer small { grid-column:1 / -1; color:#998da9; font-size:9px; line-height:1.5; }
+@media(max-width:600px) {
+  .registration-code-panel { padding:15px; }
+  .registration-code-actions { display:grid; grid-template-columns:1fr; }
+  .registration-code-actions button { width:100%; }
+  .audio-enhancer { grid-template-columns:1fr; gap:7px; margin-top:13px; padding:11px; }
+  .audio-enhancer label { margin:0; }
+}
