@@ -36,6 +36,7 @@
   let currentIndex = -1;
   let currentView = "all";
   let currentPlaylist = null;
+  let activeQueue = null;
   let currentAlbum = null;
   let currentArtist = null;
   let shuffle = false;
@@ -480,6 +481,42 @@
       `${profile.username}${isAdmin ? " · ADMIN" : ""}`;
 
     $(".topbar")?.appendChild(userLabel);
+
+    if (!$("#expanded-player")) {
+      document.body.insertAdjacentHTML("beforeend", `
+        <section class="expanded-player hidden" id="expanded-player" aria-label="Expanded music player">
+          <button class="expanded-close" id="expanded-close" aria-label="Close player">×</button>
+          <div class="expanded-topline"><span>MSMI MUSIC</span><span>NOW PLAYING</span></div>
+          <div class="expanded-layout">
+            <div class="expanded-main">
+              <div class="expanded-art-wrap"><div class="expanded-art" id="expanded-art">♫</div></div>
+              <div class="expanded-track-info">
+                <span class="eyebrow">LISTENING NOW</span>
+                <h1 id="expanded-title">Choose a song</h1>
+                <p id="expanded-artist">Your music starts here</p>
+                <small id="expanded-album">Album information</small>
+              </div>
+              <div class="expanded-progress">
+                <span id="expanded-current">0:00</span>
+                <input id="expanded-progress" type="range" min="0" max="100" value="0" aria-label="Expanded playback progress">
+                <span id="expanded-duration">0:00</span>
+              </div>
+              <div class="expanded-controls">
+                <button id="expanded-shuffle" aria-label="Shuffle">⤨</button>
+                <button id="expanded-previous" aria-label="Previous">|◀</button>
+                <button id="expanded-play" class="expanded-play" aria-label="Play">▶</button>
+                <button id="expanded-next" aria-label="Next">▶|</button>
+                <button id="expanded-repeat" aria-label="Repeat">↻</button>
+              </div>
+            </div>
+            <aside class="expanded-queue">
+              <div class="queue-heading"><div><span class="eyebrow">UP NEXT</span><h2>Play queue</h2></div><span id="expanded-queue-count">0 songs</span></div>
+              <div id="expanded-queue-list" class="expanded-queue-list"></div>
+            </aside>
+          </div>
+        </section>
+      `);
+    }
   }
 
   function updateNowPlayingDetails() {
@@ -488,6 +525,11 @@
 
     setText("#detail-title", track.name);
     setText("#detail-artist", track.artist);
+    setText("#now-title", track.name);
+    setText("#now-artist", [track.artist, track.album].filter(Boolean).join(" · "));
+    setText("#expanded-title", track.name);
+    setText("#expanded-artist", track.artist || "Unknown Artist");
+    setText("#expanded-album", track.album || "Unknown Album");
     setText("#detail-album", `ALBUM: ${track.album}`);
     setText("#detail-year", track.year ? `YEAR: ${track.year}` : "YEAR: —");
     setText("#detail-format", track.format);
@@ -504,7 +546,15 @@
         : "♫";
     }
 
+    const miniCover = $("#mini-cover");
+    if (miniCover) miniCover.innerHTML = track.art
+      ? `<img src="${track.art}" alt="Album artwork">` : "♫";
+    const expandedArt = $("#expanded-art");
+    if (expandedArt) expandedArt.innerHTML = track.art
+      ? `<img src="${track.art}" alt="Album artwork">` : "♫";
+    $("#player-favorite")?.classList.toggle("active", favorites.has(track.id));
     $("#now-disc")?.classList.toggle("disc-playing", !audio.paused);
+    renderExpandedQueue();
   }
 
   /* ========================================================
@@ -610,6 +660,8 @@
 
     const track = tracks[index];
     currentIndex = index;
+    updateNowPlayingDetails();
+    highlightCurrentTrack();
 
     if (audio.src !== track.url) {
       audio.src = track.url;
@@ -621,6 +673,7 @@
       updatePlayButton();
       updateNowPlayingDetails();
       highlightCurrentTrack();
+      renderExpandedQueue();
     } catch (error) {
       console.error("Audio playback error:", error);
       toast("Unable to play this track. Check the audio file.");
@@ -658,24 +711,32 @@
     updatePlayButton();
   }
 
+  function queueIndexes() {
+    return Array.isArray(activeQueue) && activeQueue.length
+      ? activeQueue
+      : tracks.map((_, index) => index);
+  }
+
   function nextTrack() {
-    if (!tracks.length) return;
+    const queue = queueIndexes();
+    if (!queue.length) return;
 
     if (repeat === 2 && currentIndex >= 0) {
       playTrack(currentIndex);
       return;
     }
 
-    let next = shuffle
-      ? Math.floor(Math.random() * tracks.length)
-      : currentIndex + 1;
+    const position = queue.indexOf(currentIndex);
+    let nextPosition = shuffle
+      ? Math.floor(Math.random() * queue.length)
+      : position + 1;
 
-    if (next >= tracks.length) {
-      if (repeat === 1) next = 0;
+    if (nextPosition >= queue.length) {
+      if (repeat === 1) nextPosition = 0;
       else return;
     }
 
-    playTrack(next);
+    playTrack(queue[nextPosition]);
   }
 
   function previousTrack() {
@@ -686,10 +747,11 @@
       return;
     }
 
-    let previous = currentIndex - 1;
-    if (previous < 0) previous = tracks.length - 1;
-
-    playTrack(previous);
+    const queue = queueIndexes();
+    let position = queue.indexOf(currentIndex);
+    if (position < 0) position = 0;
+    const previousPosition = (position - 1 + queue.length) % queue.length;
+    playTrack(queue[previousPosition]);
   }
 
   function highlightCurrentTrack() {
@@ -699,6 +761,40 @@
         Number(row.dataset.row) === currentIndex
       );
     });
+  }
+
+  function openExpandedPlayer() {
+    if (currentIndex < 0) {
+      toast("Choose a song first.");
+      return;
+    }
+    $("#expanded-player")?.classList.remove("hidden");
+    document.body.classList.add("expanded-player-open");
+    renderExpandedQueue();
+  }
+
+  function closeExpandedPlayer() {
+    $("#expanded-player")?.classList.add("hidden");
+    document.body.classList.remove("expanded-player-open");
+  }
+
+  function renderExpandedQueue() {
+    const list = $("#expanded-queue-list");
+    if (!list) return;
+    const queue = queueIndexes();
+    setText("#expanded-queue-count", `${queue.length} songs`);
+    list.innerHTML = queue.map((index, position) => {
+      const track = tracks[index];
+      if (!track) return "";
+      return `
+        <button class="queue-track ${index === currentIndex ? "active" : ""}" data-queue-index="${index}">
+          <span class="queue-number">${String(position + 1).padStart(2,"0")}</span>
+          ${cover(track, "queue-cover")}
+          <span class="queue-track-copy"><strong>${escapeHTML(track.name)}</strong><small>${escapeHTML(track.artist)}</small></span>
+          <span class="queue-playing">${index === currentIndex ? "♫" : ""}</span>
+        </button>
+      `;
+    }).join("") || '<p class="queue-empty">Your queue is empty.</p>';
   }
 
   /* ========================================================
@@ -910,6 +1006,11 @@
       toast(error.message);
       return;
     }
+
+    currentPlaylist = playlist;
+    activeQueue = (data || []).map(song =>
+      tracks.findIndex(track => track.path === song.song_path)
+    ).filter(index => index >= 0);
 
     const container = $("#track-list");
 
@@ -1170,6 +1271,7 @@
 
   function changeView(view) {
     currentView = view;
+    if (view !== "playlists" && view !== "community") activeQueue = null;
     currentAlbum = null;
     currentArtist = null;
     currentPlaylist = null;
@@ -1252,6 +1354,23 @@
         return;
       }
 
+      const playlistPlay = target.closest("[data-play-path]");
+      if (playlistPlay) {
+        const index = tracks.findIndex(track => track.path === playlistPlay.dataset.playPath);
+        if (index >= 0) {
+          if (currentPlaylist) {
+            const songs = window.MSMI_CURRENT_PLAYLIST_SONGS || [];
+            activeQueue = songs.map(song =>
+              tracks.findIndex(track => track.path === song.song_path)
+            ).filter(i => i >= 0);
+          }
+          await playTrack(index);
+        } else {
+          toast("This song is not in the current library. Refresh the library.");
+        }
+        return;
+      }
+
       const play = target.closest("[data-play]");
       if (play) {
         await playTrack(Number(play.dataset.play));
@@ -1267,6 +1386,12 @@
       const menu = target.closest("[data-song-menu]");
       if (menu) {
         songOptions(Number(menu.dataset.songMenu));
+        return;
+      }
+
+      const trackRow = target.closest(".track-row");
+      if (trackRow && !target.closest("button, a, input")) {
+        await playTrack(Number(trackRow.dataset.row));
         return;
       }
 
@@ -1377,6 +1502,37 @@
       if (target.closest("#player-favorite") && currentIndex >= 0) {
         toggleFavorite(tracks[currentIndex].id);
       }
+
+      if (target.closest(".now-playing") && !target.closest("button")) {
+        openExpandedPlayer();
+      }
+      if (target.closest("#expanded-close")) closeExpandedPlayer();
+      if (target.closest("#expanded-play")) togglePlay();
+      if (target.closest("#expanded-next")) nextTrack();
+      if (target.closest("#expanded-previous")) previousTrack();
+      if (target.closest("#expanded-shuffle")) {
+        shuffle = !shuffle;
+        $("#shuffle-button")?.classList.toggle("active", shuffle);
+        $("#expanded-shuffle")?.classList.toggle("active", shuffle);
+      }
+      if (target.closest("#expanded-repeat")) {
+        repeat = (repeat + 1) % 3;
+        $("#repeat-button")?.classList.toggle("active", repeat !== 0);
+        $("#expanded-repeat").textContent = repeat === 2 ? "↻¹" : "↻";
+      }
+      const queueSong = target.closest("[data-queue-index]");
+      if (queueSong) playTrack(Number(queueSong.dataset.queueIndex));
+    });
+
+    // Expanded player is a full-screen view of the same audio element.
+    $("#expanded-progress")?.addEventListener("input", event => {
+      if (audio.duration) audio.currentTime = Number(event.target.value) / 100 * audio.duration;
+    });
+    $("#expanded-player")?.addEventListener("click", event => {
+      if (event.target.id === "expanded-player") closeExpandedPlayer();
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeExpandedPlayer();
     });
 
     // Actual player control IDs from your index.html.
@@ -1436,12 +1592,16 @@
       });
     });
 
-    audio.addEventListener("play", updatePlayButton);
+    audio.addEventListener("play", () => {
+      updatePlayButton();
+      updateNowPlayingDetails();
+    });
     audio.addEventListener("pause", updatePlayButton);
 
     audio.addEventListener("loadedmetadata", () => {
       setText("#duration", formatTime(audio.duration));
       setText("#detail-duration", formatTime(audio.duration));
+      setText("#expanded-duration", formatTime(audio.duration));
     });
 
     audio.addEventListener("timeupdate", () => {
@@ -1450,6 +1610,8 @@
         : 0;
 
       if ($("#progress")) $("#progress").value = percent;
+      if ($("#expanded-progress")) $("#expanded-progress").value = percent;
+      setText("#expanded-current", formatTime(audio.currentTime));
 
       if ($("#detail-progress-fill")) {
         $("#detail-progress-fill").style.width = `${percent}%`;
