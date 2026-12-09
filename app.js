@@ -1046,7 +1046,7 @@
       if (isAdmin && !nav.querySelector('[data-view="admin"]')) {
         nav.insertAdjacentHTML("beforeend", `
           <button class="nav-item admin-nav" data-view="admin">
-            <span class="nav-symbol">★</span>Admin Requests
+            <span class="nav-symbol">★</span>Admin Studio
           </button>
         `);
       }
