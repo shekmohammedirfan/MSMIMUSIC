@@ -76,7 +76,7 @@
 
         <div class="auth-brand">
 
-          <div class="auth-logo">M</div>
+          <img class="auth-logo" src="/msmi-logo.svg" alt="MSMIMUSIC logo" width="59" height="59">
 
           <h1>MSMI <span>MUSIC</span></h1>
 
@@ -179,6 +179,13 @@
               Create account
             </button>
 
+          </div>
+
+          <div class="auth-app-download">
+            <button class="auth-download-button" type="button" data-msmi-app-download>
+              <span aria-hidden="true">⇩</span> DOWNLOAD MSMIMUSIC APP
+            </button>
+            <small data-app-download-status aria-live="polite">Android app installer · GitHub APP folder</small>
           </div>
 
           <div class="auth-security">
