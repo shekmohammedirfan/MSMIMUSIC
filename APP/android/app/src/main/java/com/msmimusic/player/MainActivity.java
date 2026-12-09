@@ -26,18 +26,18 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceResponse;
+import androidx.webkit.WebViewAssetLoader;
 import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
-    private static final String HOME_URL = "https://msmi-music.vercel.app/";
-    private static final String WEBSITE_HOST = "msmi-music.vercel.app";
-    private static final String APP_VERSION = "1.2.3";
+    private static final String HOME_URL = "https://appassets.androidplatform.net/index.html";
+    private static final String WEBSITE_HOST = "appassets.androidplatform.net";
+    private static final String APP_VERSION = "1.2.4";
 
     // Local fallback used only if the website's SVG logo cannot be loaded.
     private static final String FALLBACK_LOGO_SVG =
@@ -53,10 +53,9 @@ public class MainActivity extends Activity {
             "<rect x='263' y='394' width='18' height='37' rx='9'/><rect x='296' y='407' width='18' height='24' rx='9'/></g></svg>";
 
     private WebView webView;
-    private ProgressBar progressBar;
     private View offlinePanel;
     private TextView offlineMessage;
-    private View appLoadingScreen;
+    private WebViewAssetLoader assetLoader;
 
     @SuppressLint({"SetJavaScriptEnabled", "InlinedApi"})
     @Override
@@ -73,10 +72,14 @@ public class MainActivity extends Activity {
 
         webView = findViewById(R.id.web_view);
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        progressBar = findViewById(R.id.page_progress);
         offlinePanel = findViewById(R.id.offline_panel);
         offlineMessage = findViewById(R.id.offline_message);
-        appLoadingScreen = findViewById(R.id.app_loading_screen);
+
+        // Keep website, player, logo and song catalog files inside the APK.
+        // Supabase and streamed audio remain online services.
+        assetLoader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
         Button retryButton = findViewById(R.id.retry_button);
         retryButton.setOnClickListener(view -> {
             offlinePanel.setVisibility(View.GONE);
@@ -117,12 +120,6 @@ public class MainActivity extends Activity {
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
-            public void onProgressChanged(WebView view, int newProgress) {
-                progressBar.setProgress(newProgress);
-                progressBar.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
-            }
-
-            @Override
             public boolean onConsoleMessage(ConsoleMessage message) {
                 android.util.Log.d("MSMIMUSIC-WebView",
                         message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")");
@@ -142,19 +139,23 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+                return assetLoader.shouldInterceptRequest(Uri.parse(url));
+            }
+
+            @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                appLoadingScreen.setVisibility(View.VISIBLE);
                 offlinePanel.setVisibility(View.GONE);
-                progressBar.setVisibility(View.VISIBLE);
-                progressBar.setProgress(0);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                progressBar.setVisibility(View.GONE);
-                appLoadingScreen.setVisibility(View.GONE);
                 installLocalLogoFallback(view);
-                refreshAndroidWebAssets(view);
                 CookieManager.getInstance().flush();
             }
 
@@ -218,33 +219,6 @@ public class MainActivity extends Activity {
                 "var observer=new MutationObserver(function(){apply(document);});" +
                 "observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});" +
                 "}" +
-                "})();";
-        view.evaluateJavascript(script, null);
-    }
-
-    // Remove an older Android WebView service-worker shell once for this APK
-    // version. IndexedDB is deliberately preserved so explicit offline songs
-    // remain downloaded on this device.
-    private void refreshAndroidWebAssets(WebView view) {
-        String script =
-                "(function() {" +
-                "var key='msmi-android-assets-" + APP_VERSION + "';" +
-                "try { if(localStorage.getItem(key)) return; localStorage.setItem(key,'1'); }" +
-                "catch(e) { return; }" +
-                "var jobs=[];" +
-                "if(window.caches && caches.keys) {" +
-                "jobs.push(caches.keys().then(function(keys) {" +
-                "return Promise.all(keys.filter(function(name){return name.indexOf('msmimusic-')===0;})" +
-                ".map(function(name){return caches.delete(name);}));" +
-                "}));" +
-                "}" +
-                "if(navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {" +
-                "jobs.push(navigator.serviceWorker.getRegistrations().then(function(registrations) {" +
-                "return Promise.all(registrations.map(function(registration){return registration.unregister();}));" +
-                "}));" +
-                "}" +
-                "Promise.all(jobs).then(function(){window.location.reload();})" +
-                ".catch(function(){window.location.reload();});" +
                 "})();";
         view.evaluateJavascript(script, null);
     }
@@ -343,10 +317,8 @@ public class MainActivity extends Activity {
     }
 
     private void showOfflineMessage(String message) {
-        appLoadingScreen.setVisibility(View.GONE);
         offlineMessage.setText(message);
         offlinePanel.setVisibility(View.VISIBLE);
-        progressBar.setVisibility(View.GONE);
     }
 
     @Override
