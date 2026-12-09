@@ -3740,3 +3740,46 @@ body.expanded-player-open { overflow:hidden; }
 @keyframes msmiEqualizer { from { transform:scaleY(.48); opacity:.65; } to { transform:scaleY(1); opacity:1; } }
 @keyframes msmiTrackGlow { 0%,100% { box-shadow:inset 3px 0 var(--purple-bright); } 50% { box-shadow:inset 3px 0 #e17ad9,0 0 18px #9b5cff10; } }
 @media(prefers-reduced-motion:reduce) { .track-row.playing,.track-row.playing .track-name strong::after { animation:none !important; } }
+
+
+/* MSMI MUSIC — Spotify-inspired Discover dashboard and larger vinyl artwork */
+.discover-welcome {
+  position:relative; overflow:hidden; padding:clamp(24px,4vw,42px); margin:4px 0 28px;
+  border:1px solid #bd8cff30; border-radius:22px;
+  background:radial-gradient(ellipse at 85% 20%,#8a4bd944,transparent 38%),linear-gradient(120deg,#241336,#171020 70%);
+}
+.discover-welcome h2 { margin:8px 0 7px; font-size:clamp(25px,4vw,38px); letter-spacing:-1px; }
+.discover-welcome p { margin:0; color:#b9acc9; max-width:620px; }
+.discover-section { margin:28px 0 36px; }
+.discover-section-heading { display:flex; align-items:end; justify-content:space-between; gap:12px; margin-bottom:15px; }
+.discover-section-heading h2 { margin:4px 0 0; font-size:clamp(19px,2.5vw,25px); }
+.discover-section-heading > span { color:#988ba9; font-size:11px; }
+.discover-track-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:13px; }
+.discover-track-card,.discover-album-card { min-width:0; padding:11px; border:1px solid #ffffff10; border-radius:15px; background:#ffffff07; color:#fff; text-align:left; cursor:pointer; transition:transform .2s,border-color .2s,background .2s; }
+.discover-track-card:hover,.discover-album-card:hover { transform:translateY(-4px); border-color:#b77aff80; background:#9b5cff18; }
+.discover-track-art { display:grid; place-items:center; position:relative; aspect-ratio:1; margin-bottom:10px; border-radius:11px; overflow:hidden; color:#fff; font-size:36px; background:linear-gradient(145deg,#30164c,#9156c9,#171020); }
+.discover-track-art img,.discover-album-art img { width:100%; height:100%; object-fit:cover; }
+.discover-track-art i { position:absolute; right:8px; bottom:8px; width:34px; height:34px; display:grid; place-items:center; border-radius:50%; background:#a855f7; color:white; font-style:normal; opacity:0; transform:translateY(5px); transition:.2s; }
+.discover-track-card:hover .discover-track-art i { opacity:1; transform:none; }
+.discover-track-card strong,.discover-track-card small,.discover-album-card strong,.discover-album-card small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.discover-track-card strong,.discover-album-card strong { font-size:13px; margin-bottom:5px; }
+.discover-track-card small,.discover-album-card small { color:#a99bbd; font-size:11px; }
+.discover-album-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:15px; }
+.discover-album-art { display:grid; place-items:center; aspect-ratio:1; overflow:hidden; border-radius:12px; margin-bottom:11px; background:linear-gradient(145deg,#30164c,#9156c9,#171020); color:white; font-size:42px; }
+.discover-see-all { border:0; background:transparent; color:#c99cff; cursor:pointer; font:inherit; }
+.discover-library-footer { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:20px; border-radius:16px; background:#ffffff08; color:#c8bbd8; }
+.album-vinyl-stage { min-height:220px; }
+.album-vinyl { width:98%; box-shadow:0 18px 38px #000b,inset 0 0 0 2px #ffffff12,inset 0 0 0 12px #0006; }
+.album-vinyl-art { width:70%; height:70%; border-width:5px; }
+.album-vinyl-spindle { width:11px; height:11px; }
+.msmi-collection-grid { grid-template-columns:repeat(auto-fill,minmax(205px,1fr)); gap:22px; }
+.album-image-card { padding:15px; }
+.album-image-card .album-vinyl-stage { border-radius:19px; margin-bottom:16px; }
+@media(max-width:600px) {
+ .discover-track-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .discover-album-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .album-vinyl-stage { min-height:0; }
+ .msmi-collection-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+ .album-image-card { padding:9px; }
+ .discover-library-footer { align-items:flex-start; flex-direction:column; }
+}
