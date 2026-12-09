@@ -298,10 +298,12 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app-download.js"></script>
   <script>
-    if ("serviceWorker" in navigator) {
+    // The Android wrapper uses its own asset refresh policy. Do not let an
+    // older service-worker shell keep stale JS or logo assets in the APK.
+    if ("serviceWorker" in navigator && !/MSMIMUSICAndroid\\//i.test(navigator.userAgent || "")) {
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("/sw.js", { scope: "/" })
-          .catch(error => console.warn("MSMIMUSIC logo cache is unavailable:", error));
+          .catch(error => console.warn("MSMIMUSIC service worker is unavailable:", error));
       });
     }
   </script>
