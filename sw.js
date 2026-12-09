@@ -1,4 +1,4 @@
-const CACHE_NAME = "msmimusic-app-v6";
+const CACHE_NAME = "msmimusic-app-v7";
 const CORE_ASSETS = [
   "/",
   "/index.html",
