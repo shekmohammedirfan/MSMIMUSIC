@@ -4270,3 +4270,86 @@ body.expanded-player-open { overflow:hidden; }
 @media(prefers-reduced-motion:reduce) {
   .discover-track-art img,.discover-track-art i { transition:none !important; }
 }
+
+
+/* =========================================================
+   ALL PLAYLISTS — prevent card text crossing into neighbours
+   Fixes long playlist names and creator labels on every screen.
+========================================================= */
+.msmi-playlist-grid {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 165px), 1fr));
+  align-items: stretch;
+}
+
+.msmi-playlist-grid > .msmi-playlist-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: normal;
+  box-sizing: border-box;
+}
+
+.msmi-playlist-card > .playlist-art {
+  display: grid;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+}
+
+.msmi-playlist-card > strong,
+.msmi-playlist-card > span,
+.msmi-playlist-card > small {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  box-sizing: border-box;
+}
+
+.msmi-playlist-card > strong {
+  line-height: 1.4;
+}
+
+.msmi-playlist-card > span,
+.msmi-playlist-card > small {
+  line-height: 1.45;
+}
+
+@media (max-width: 520px) {
+  .msmi-playlist-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .msmi-playlist-grid > .msmi-playlist-card {
+    padding: 9px;
+  }
+
+  .msmi-playlist-card > strong {
+    font-size: 12px;
+  }
+
+  .msmi-playlist-card > span {
+    font-size: 9px;
+  }
+
+  .msmi-playlist-card > small {
+    font-size: 7px;
+    letter-spacing: .35px;
+  }
+}
