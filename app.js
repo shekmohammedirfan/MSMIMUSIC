@@ -51,6 +51,13 @@
   let audioSourceNode = null;
   let audioFilters = null;
   let audioPreset = "balanced";
+  const selectedTracks = new Set();
+  let multiSelectMode = false;
+  let downloadBusy = false;
+  const offlineObjectURLs = new Map();
+  const OFFLINE_DB = "MSMIMusicOffline";
+  const OFFLINE_STORE = "audio";
+  let offlineDBPromise = null;
 
   const $ = (selector) => document.querySelector(selector);
 
@@ -62,6 +69,21 @@
       '"': "&quot;",
       "'": "&#039;"
     })[char]);
+
+  function showLoading(message = "Please wait...") {
+    const overlay = $("#msmi-loading");
+    if (!overlay) return;
+    setText("#msmi-loading-text", message);
+    overlay.classList.add("visible");
+    overlay.setAttribute("aria-hidden", "false");
+  }
+
+  function hideLoading() {
+    const overlay = $("#msmi-loading");
+    if (!overlay) return;
+    overlay.classList.remove("visible");
+    overlay.setAttribute("aria-hidden", "true");
+  }
 
   function toast(message) {
     const el = $("#toast");
@@ -526,6 +548,7 @@
   async function scanLibrary() {
     if (scanning) return;
     scanning = true;
+    showLoading("Loading your music library...");
 
     setText("#connection-status", "SCANNING MUSIC");
 
@@ -646,6 +669,7 @@
       toast(error.message || "Could not load music.");
     } finally {
       scanning = false;
+      hideLoading();
     }
   }
 
@@ -928,7 +952,7 @@
       return `
         <div class="track-row ${index === currentIndex ? "playing" : ""}"
              data-row="${index}">
-          <span class="track-number">${String(index + 1).padStart(2, "0")}</span>
+          <span class="track-number">${multiSelectMode ? `<input class="track-select-box" type="checkbox" data-select-track="${index}" ${selectedTracks.has(index) ? "checked" : ""} aria-label="Select ${escapeHTML(track.name)}">` : String(index + 1).padStart(2, "0")}</span>
 
           <div class="track-title-cell">
             ${cover(track)}
@@ -948,11 +972,173 @@
 
           <button class="track-duration" data-play="${index}">▶</button>
           <button class="song-more" data-song-menu="${index}" title="More options">•••</button>
+          <span class="offline-track-mark ${offlineObjectURLs.has(track.path) ? "is-offline" : ""}" title="${offlineObjectURLs.has(track.path) ? "Available offline" : "Online only"}">${offlineObjectURLs.has(track.path) ? "✓" : ""}</span>
         </div>
       `;
     }).join("");
 
     setText("#track-count", String(list.length));
+  }
+
+
+  /* OFFLINE MUSIC STORAGE (IndexedDB keeps full audio blobs on this device) */
+  function openOfflineDB() {
+    if (offlineDBPromise) return offlineDBPromise;
+    offlineDBPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(OFFLINE_DB, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(OFFLINE_STORE)) db.createObjectStore(OFFLINE_STORE, { keyPath: "path" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    }).catch(error => { offlineDBPromise = null; throw error; });
+    return offlineDBPromise;
+  }
+
+  async function getOfflineRecord(path) {
+    const db = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(OFFLINE_STORE, "readonly").objectStore(OFFLINE_STORE).get(path);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function saveOfflineTrack(track, blob) {
+    const db = await openOfflineDB();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(OFFLINE_STORE, "readwrite").objectStore(OFFLINE_STORE).put({
+        path: track.path, name: track.name, artist: track.artist, album: track.album,
+        format: track.format, blob, savedAt: Date.now()
+      });
+      request.onsuccess = () => resolve(true);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function getOfflineURL(track) {
+    if (offlineObjectURLs.has(track.path)) return offlineObjectURLs.get(track.path);
+    const record = await getOfflineRecord(track.path);
+    if (!record?.blob) return null;
+    const url = URL.createObjectURL(record.blob);
+    offlineObjectURLs.set(track.path, url);
+    return url;
+  }
+
+  async function isTrackOffline(track) {
+    try { return !!(await getOfflineRecord(track.path)); } catch { return false; }
+  }
+
+  async function downloadTracksOffline(list, label = "songs") {
+    if (downloadBusy) return;
+    if (!list.length) { toast("There are no songs to download."); return; }
+    downloadBusy = true;
+    let completed = 0, skipped = 0, failed = 0;
+    showLoading("Preparing offline downloads...");
+    try {
+      for (let i = 0; i < list.length; i += 3) {
+        const batch = list.slice(i, i + 3);
+        await Promise.all(batch.map(async track => {
+          try {
+            if (await isTrackOffline(track)) { skipped++; return; }
+            const response = await fetch(track.url, { mode: "cors", cache: "force-cache" });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            const blob = await response.blob();
+            if (!blob.size) throw new Error("Empty audio file");
+            await saveOfflineTrack(track, blob);
+            completed++;
+          } catch (error) {
+            failed++;
+            console.warn("Offline download failed:", track.path, error);
+          }
+        }));
+        showLoading(`Downloading ${label}: ${Math.min(i + batch.length, list.length)} / ${list.length}`);
+      }
+      toast(`Offline save complete: ${completed} downloaded, ${skipped} already saved, ${failed} failed.`);
+      renderCurrentView();
+    } catch (error) {
+      console.error(error);
+      toast("Offline storage is unavailable. Check device storage and browser permissions.");
+    } finally {
+      downloadBusy = false;
+      hideLoading();
+    }
+  }
+
+  async function showOfflineOptions() {
+    const saved = [];
+    for (const track of tracks) if (await isTrackOffline(track)) saved.push(track);
+    showModal(`
+      <div class="eyebrow">LISTEN WITHOUT INTERNET</div>
+      <h2>Offline music</h2>
+      <p>Save audio files on this device. Downloads use device storage and are available offline only in this browser/app on this device.</p>
+      <div class="offline-modal-summary"><strong>${saved.length}</strong><span>of ${tracks.length} songs saved on this device</span></div>
+      <button class="msmi-action" data-offline-all>⇩ Download all songs (${tracks.length})</button>
+      <button class="msmi-action" data-offline-selected>☑ Download selected songs (${selectedTracks.size})</button>
+      <button class="msmi-action" data-offline-my-playlists>♫ Download a playlist</button>
+      <button class="msmi-action" data-offline-clear>Remove downloaded songs from this device</button>
+      <small class="offline-note">Keep the app installed. Clearing app/browser data may remove offline songs.</small>
+    `);
+  }
+
+  async function clearOfflineSongs() {
+    if (!confirm("Remove all MSMI MUSIC offline downloads from this device?")) return;
+    const db = await openOfflineDB();
+    await new Promise((resolve, reject) => {
+      const request = db.transaction(OFFLINE_STORE, "readwrite").objectStore(OFFLINE_STORE).clear();
+      request.onsuccess = resolve; request.onerror = () => reject(request.error);
+    });
+    offlineObjectURLs.forEach(url => URL.revokeObjectURL(url));
+    offlineObjectURLs.clear();
+    closeModal();
+    toast("Offline downloads removed from this device.");
+    renderCurrentView();
+  }
+
+  function updateSelectionToolbar() {
+    setText("#selected-song-count", String(selectedTracks.size));
+    const button = $("#create-selected-playlist");
+    if (button) button.disabled = selectedTracks.size === 0;
+    $("#multi-select-toggle")?.classList.toggle("active", multiSelectMode);
+  }
+
+  async function createPlaylistFromSelected() {
+    const chosen = [...selectedTracks].map(index => tracks[index]).filter(Boolean);
+    if (!chosen.length) { toast("Select at least one song."); return; }
+    const name = prompt("Enter a playlist name:");
+    if (!name?.trim()) return;
+    const playlistName = name.trim();
+    if (!supabase || !profile.id) { toast("Please sign in again."); return; }
+    showLoading("Creating playlist...");
+    try {
+      const { data, error } = await supabase.from("music_playlists").insert({
+        user_id: profile.id, username: profile.username, name: playlistName,
+        is_public: true, is_admin_playlist: false
+      }).select().single();
+      if (error) throw error;
+      let added = 0;
+      for (const track of chosen) if (await addTrackToPlaylist(data.id, track, false)) added++;
+      selectedTracks.clear();
+      multiSelectMode = false;
+      updateSelectionToolbar();
+      await loadPlaylists();
+      closeModal();
+      toast(`Playlist created with ${added} songs.`);
+      changeView("playlists");
+    } catch (error) {
+      console.error(error);
+      toast("Could not create playlist: " + error.message);
+    } finally { hideLoading(); }
+  }
+
+  async function chooseOfflinePlaylist() {
+    await loadPlaylists();
+    const mine = playlists.filter(p => p.user_id === profile.id);
+    showModal(`
+      <div class="eyebrow">OFFLINE PLAYLISTS</div><h2>Choose a playlist</h2>
+      ${mine.length ? mine.map(p => `<button class="msmi-action" data-download-playlist="${escapeHTML(p.id)}">${escapeHTML(p.name)}</button>`).join("") : "<p>Create a playlist first.</p>"}
+    `);
   }
 
   function showModal(html) {
@@ -1066,8 +1252,10 @@
     updateNowPlayingDetails();
     highlightCurrentTrack();
 
-    if (audio.src !== track.url) {
-      audio.src = track.url;
+    const offlineURL = await getOfflineURL(track).catch(() => null);
+    const playbackURL = offlineURL || track.url;
+    if (audio.src !== playbackURL) {
+      audio.src = playbackURL;
       audio.load();
     }
 
@@ -1453,6 +1641,7 @@
           <p>${data.length} songs</p>
           <div class="playlist-detail-actions">
             <button class="primary-button" data-play-playlist>▶ PLAY ALL</button>
+             <button class="text-button" data-download-current-playlist>⇩ SAVE OFFLINE</button>
             ${(playlist.user_id === profile.id || (isAdmin && playlist.is_admin_playlist))
               ? '<button class="text-button" data-add-to-open-playlist>＋ ADD SONGS</button>'
               : ""}
@@ -2224,6 +2413,41 @@
     document.addEventListener("click", async event => {
       const target = event.target;
 
+      if (target.closest("#offline-options")) { await showOfflineOptions(); return; }
+      if (target.closest("#multi-select-toggle")) {
+        multiSelectMode = !multiSelectMode;
+        if (!multiSelectMode) selectedTracks.clear();
+        updateSelectionToolbar(); renderCurrentView(); return;
+      }
+      if (target.closest("#create-selected-playlist")) { await createPlaylistFromSelected(); return; }
+      const selectedBox = target.closest("[data-select-track]");
+      if (selectedBox) {
+        const index = Number(selectedBox.dataset.selectTrack);
+        if (selectedBox.checked) selectedTracks.add(index); else selectedTracks.delete(index);
+        updateSelectionToolbar(); return;
+      }
+      if (target.closest("[data-offline-all]")) { closeModal(); await downloadTracksOffline(tracks, "all songs"); return; }
+      if (target.closest("[data-offline-selected]")) {
+        const list = [...selectedTracks].map(i => tracks[i]).filter(Boolean);
+        closeModal(); await downloadTracksOffline(list, "selected songs"); return;
+      }
+      if (target.closest("[data-offline-my-playlists]")) { await chooseOfflinePlaylist(); return; }
+      if (target.closest("[data-offline-clear]")) { await clearOfflineSongs(); return; }
+      const downloadPlaylist = target.closest("[data-download-playlist]");
+      if (downloadPlaylist) {
+        const playlist = playlists.find(p => String(p.id) === downloadPlaylist.dataset.downloadPlaylist);
+        if (!playlist) return;
+        const { data, error } = await supabase.from("music_playlist_songs").select("song_path").eq("playlist_id", playlist.id);
+        if (error) { toast(error.message); return; }
+        const list = (data || []).map(song => tracks.find(t => t.path === song.song_path)).filter(Boolean);
+        closeModal(); await downloadTracksOffline(list, playlist.name); return;
+      }
+      if (target.closest("[data-download-current-playlist]")) {
+        const songs = window.MSMI_CURRENT_PLAYLIST_SONGS || [];
+        const list = songs.map(song => tracks.find(t => t.path === song.song_path)).filter(Boolean);
+        await downloadTracksOffline(list, currentPlaylist?.name || "playlist"); return;
+      }
+
       if (target.closest("[data-close-modal]")) {
         closeModal();
         return;
@@ -2569,6 +2793,9 @@
       });
     });
 
+    audio.addEventListener("waiting", () => showLoading("Buffering your music..."));
+    audio.addEventListener("playing", hideLoading);
+    audio.addEventListener("canplay", hideLoading);
     audio.addEventListener("play", () => {
       updatePlayButton();
       updateNowPlayingDetails();
@@ -2644,6 +2871,7 @@
     } catch {}
     audio.crossOrigin = "anonymous";
     installUI();
+    updateSelectionToolbar();
     setAudioPreset(audioPreset);
     bindEvents();
     applyResponsiveMode();
