@@ -36,7 +36,7 @@ begin
   end if;
 
   supplied_hash := encode(
-    extensions.digest(convert_to(btrim(p_code), 'UTF8'), 'sha256'),
+    digest(convert_to(btrim(p_code), 'UTF8'), 'sha256'),
     'hex'
   );
 
@@ -127,6 +127,13 @@ using (
   bucket_id = 'msmi-music'
   and public.msmimusic_is_admin()
 );
+
+-- Admins can browse all shared playlists and moderate any playlist.
+grant select on public.music_playlists to authenticated;
+drop policy if exists "MSMI admins can view all playlists" on public.music_playlists;
+create policy "MSMI admins can view all playlists"
+on public.music_playlists for select to authenticated
+using (public.msmimusic_is_admin());
 
 -- Owners can delete their playlists; admins can moderate any playlist.
 grant delete on public.music_playlists to authenticated;
