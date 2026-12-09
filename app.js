@@ -62,6 +62,7 @@
   const offlineObjectURLs = new Map();
   const offlineDownloadedPaths = new Set();
   const downloadingTracks = new Set();
+  const downloadProgress = new Map();
   let offlineStatusReady = false;
   let offlineStatusPromise = null;
   let metadataReadCount = 0;
@@ -227,12 +228,11 @@
   }
 
   function fileURL(path) {
+    const safeBranch = encodeURIComponent(branch);
     const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-    if (IS_ANDROID_APP) {
-      const safeBranch = encodeURIComponent(branch);
-      return "https://cdn.jsdelivr.net/gh/" + owner + "/" + repo + "@" + safeBranch + "/" + encodedPath;
-    }
-    return raw + encodedPath;
+    // jsDelivr's edge cache serves both the website and Android app. GitHub
+    // Raw remains available as the automatic download/playback fallback.
+    return `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${safeBranch}/${encodedPath}`;
   }
 
   function githubRawFileURL(track) {
@@ -1012,7 +1012,13 @@
 
   function offlineStatusMarkup(track) {
     const path = track?.path || "";
-    if (downloadingTracks.has(path)) return '<span class="offline-track-status is-downloading" title="Download in progress">↓ SAVING</span>';
+    if (downloadingTracks.has(path)) {
+      const progress = downloadProgress.get(path);
+      const percent = progress?.total > 0
+        ? ` ${Math.min(100, Math.floor((progress.loaded / progress.total) * 100))}%`
+        : "";
+      return `<span class="offline-track-status is-downloading" title="Download in progress">↓ SAVING${percent}</span>`;
+    }
     if (offlineDownloadedPaths.has(path)) return '<span class="offline-track-status is-offline" title="Saved on this device">✓ OFFLINE</span>';
     if (!offlineStatusReady) return '<span class="offline-track-status is-checking" title="Checking device storage">CHECKING</span>';
     return '<span class="offline-track-status is-online" title="Not downloaded; plays through internet streaming">NOT SAVED</span>';
@@ -1179,47 +1185,180 @@
     return offlineDownloadedPaths.has(track.path);
   }
 
+  function requestOfflineBlob(url, track, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("GET", url, true);
+      xhr.responseType = "blob";
+      xhr.timeout = 180000;
+      xhr.onprogress = event => {
+        onProgress?.(
+          event.loaded,
+          event.lengthComputable ? event.total : Number(track.size) || 0
+        );
+      };
+      xhr.onload = () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          const error = new Error(`Music server returned HTTP ${xhr.status}`);
+          error.httpStatus = xhr.status;
+          error.retryable = xhr.status === 408 || xhr.status === 429 || xhr.status >= 500;
+          reject(error);
+          return;
+        }
+        const blob = xhr.response instanceof Blob
+          ? xhr.response
+          : new Blob([xhr.response], { type: "audio/mpeg" });
+        if (!blob.size) {
+          reject(new Error("The music server returned an empty audio file."));
+          return;
+        }
+        resolve(blob);
+      };
+      xhr.onerror = () => reject(new Error("Network connection interrupted."));
+      xhr.ontimeout = () => reject(new Error("Download timed out."));
+      xhr.onabort = () => reject(new Error("Download was interrupted."));
+      xhr.send();
+    });
+  }
+
+  async function downloadOfflineBlob(track, onProgress) {
+    const urls = [...new Set([track.url, githubRawFileURL(track)].filter(Boolean))];
+    let lastError = null;
+    for (const url of urls) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          return await requestOfflineBlob(url, track, onProgress);
+        } catch (error) {
+          lastError = error;
+          if (error.retryable === false) break;
+          if (attempt === 0) {
+            await new Promise(resolve => setTimeout(resolve, 350));
+          }
+        }
+      }
+    }
+    throw lastError || new Error("The song could not be downloaded.");
+  }
+
   async function downloadTracksOffline(list, label = "songs") {
     if (downloadBusy) return;
     if (!list.length) { toast("There are no songs to download."); return; }
     await refreshOfflineStatus();
     downloadBusy = true;
-    let completed = 0, skipped = 0, failed = 0;
-    setText("#connection-status", `SAVING ${label.toUpperCase()} OFFLINE`);
-    try {
-      for (let i = 0; i < list.length; i += 3) {
-        const batch = list.slice(i, i + 3);
-        batch.forEach(track => {
-          if (!offlineDownloadedPaths.has(track.path)) downloadingTracks.add(track.path);
+
+    let completed = 0;
+    let skipped = list.filter(track => offlineDownloadedPaths.has(track.path)).length;
+    let failed = 0;
+    let completedBytes = 0;
+    let cursor = 0;
+    let lastRenderAt = 0;
+    let lastProgressAt = 0;
+
+    const pending = list.filter(track => !offlineDownloadedPaths.has(track.path));
+    const concurrency = Math.min(5, pending.length);
+    const sizesKnown = pending.length > 0 && pending.every(track => Number(track.size) > 0);
+    const totalBytes = sizesKnown
+      ? pending.reduce((sum, track) => sum + Number(track.size), 0)
+      : 0;
+
+    if (!pending.length) {
+      toast("All selected songs are already saved on this device.");
+      downloadBusy = false;
+      return;
+    }
+
+    setText("#connection-status", `STARTING ${label.toUpperCase()} DOWNLOADS`);
+    renderCurrentView();
+
+    const refreshProgress = () => {
+      if (Date.now() - lastProgressAt < 300) return;
+      lastProgressAt = Date.now();
+
+      let activeBytes = 0;
+      downloadProgress.forEach(progress => {
+        activeBytes += Math.max(0, Number(progress.loaded) || 0);
+      });
+
+      const percent = totalBytes > 0
+        ? Math.min(100, Math.floor(((completedBytes + activeBytes) / totalBytes) * 100))
+        : null;
+      const percentText = percent === null ? "" : ` · ${percent}%`;
+      setText(
+        "#connection-status",
+        `DOWNLOADING ${completed + skipped}/${list.length}${percentText} · ${downloadProgress.size}/${concurrency} ACTIVE`
+      );
+    };
+
+    const worker = async () => {
+      while (true) {
+        const position = cursor++;
+        if (position >= pending.length) return;
+        const track = pending[position];
+
+        downloadingTracks.add(track.path);
+        downloadProgress.set(track.path, {
+          loaded: 0,
+          total: Number(track.size) || 0,
+          lastBadgeUpdate: 0
         });
-        renderCurrentView();
-        await Promise.all(batch.map(async track => {
-          if (offlineDownloadedPaths.has(track.path)) { skipped++; return; }
-          downloadingTracks.add(track.path);
-          try {
-            const response = await fetch(track.url, { mode: "cors", cache: "force-cache" });
-            if (!response.ok) throw new Error("HTTP " + response.status);
-            const blob = await response.blob();
-            if (!blob.size) throw new Error("Empty audio file");
-            await saveOfflineTrack(track, blob);
-            offlineDownloadedPaths.add(track.path);
-            completed++;
-          } catch (error) {
-            failed++;
-            console.warn("Offline download failed:", track.path, error);
-          } finally {
-            downloadingTracks.delete(track.path);
-          }
-        }));
-        renderCurrentView();
-        setText("#connection-status", `SAVED ${completed + skipped} / ${list.length} · ${label.toUpperCase()}`);
+
+        try {
+          const blob = await downloadOfflineBlob(track, (loaded, total) => {
+            const progress = downloadProgress.get(track.path);
+            if (!progress) return;
+            progress.loaded = loaded;
+            progress.total = total || progress.total;
+            refreshProgress();
+
+            const now = Date.now();
+            if (now - progress.lastBadgeUpdate >= 450) {
+              progress.lastBadgeUpdate = now;
+              const index = tracks.indexOf(track);
+              const badge = index >= 0
+                ? document.querySelector(`[data-row="${index}"] .offline-track-status`)
+                : null;
+              if (badge) {
+                const percent = progress.total > 0
+                  ? ` ${Math.min(100, Math.floor((loaded / progress.total) * 100))}%`
+                  : "";
+                badge.textContent = `↓ SAVING${percent}`;
+              }
+            }
+          });
+
+          await saveOfflineTrack(track, blob);
+          if (!track.size) track.size = blob.size;
+          offlineDownloadedPaths.add(track.path);
+          completed++;
+          completedBytes += Number(track.size) || blob.size;
+        } catch (error) {
+          failed++;
+          console.warn("Offline download failed:", track.path, error);
+        } finally {
+          downloadingTracks.delete(track.path);
+          downloadProgress.delete(track.path);
+        }
+
+        const now = Date.now();
+        if (now - lastRenderAt >= 450 || completed + skipped + failed === pending.length) {
+          renderCurrentView();
+          lastRenderAt = now;
+        }
+        refreshProgress();
       }
+    };
+
+    try {
+      await Promise.all(
+        Array.from({ length: concurrency }, () => worker())
+      );
       toast(`Offline save complete: ${completed} downloaded, ${skipped} already saved, ${failed} failed.`);
     } catch (error) {
-      console.error(error);
+      console.error("Offline download queue failed:", error);
       toast("Offline storage is unavailable. Check device storage and browser permissions.");
     } finally {
       downloadingTracks.clear();
+      downloadProgress.clear();
       downloadBusy = false;
       setText("#connection-status", navigator.onLine ? "CONNECTED" : "OFFLINE MODE");
       renderCurrentView();
