@@ -836,6 +836,82 @@
     }
   }
 
+  async function refreshLibraryInBackground(force) {
+    if (backgroundRefreshBusy || scanning || !navigator.onLine || !supabase) return;
+    if (!force && Date.now() - lastBackgroundRefreshAt < 110000) return;
+    backgroundRefreshBusy = true;
+    lastBackgroundRefreshAt = Date.now();
+    try {
+      const known = new Set(tracks.map(track => track.path));
+      const additions = [];
+      if (owner === "shekmohammedirfan" && repo === "MSMIMUSIC" && branch === "main") {
+        try {
+          const response = await fetch(api, { cache: "no-store" });
+          if (response.ok) {
+            const tree = await response.json();
+            const prefix = String(folder || "").split("/").filter(Boolean).join("/") + "/";
+            const extensions = ["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"];
+            (tree.tree || []).forEach(file => {
+              if (file.type !== "blob" || !file.path || !file.path.startsWith(prefix) || known.has(file.path)) return;
+              if (!extensions.includes(file.path.split(".").pop().toLowerCase())) return;
+              const filename = file.path.split("/").pop();
+              additions.push({
+                id: tracks.length + additions.length, filename: filename,
+                size: Number(file.size || 0), sha: file.sha || "", path: file.path,
+                url: fileURL(file.path), name: filenameTitle(filename),
+                artist: "Unknown Artist", album: "Unknown Album", year: "",
+                trackNumber: "", genre: "", format: filename.split(".").pop().toUpperCase(),
+                art: "", metadataLoaded: false, source: "github"
+              });
+              known.add(file.path);
+            });
+          }
+        } catch (error) {
+          console.warn("Background GitHub music refresh failed:", error);
+        }
+      }
+
+      const uploadedRows = await fetchUploadedSongRows();
+      uploadedRows.forEach(row => {
+        const path = "uploaded:" + row.id;
+        if (known.has(path)) return;
+        additions.push(uploadedSongToTrack(row));
+        known.add(path);
+      });
+
+      if (!additions.length) return;
+      tracks.push(...additions);
+      updateCounts();
+      if (currentView !== "admin") renderCurrentView();
+      setText("#connection-status", "NEW MUSIC ADDED · " + additions.length + " TRACK" + (additions.length === 1 ? "" : "S"));
+
+      const newGithubTracks = additions.filter(track => !track.storagePath);
+      if (newGithubTracks.length) {
+        const available = await loadTagReader();
+        if (available) {
+          for (let i = 0; i < newGithubTracks.length; i += 8) {
+            await Promise.all(newGithubTracks.slice(i, i + 8).map(track => readMetadata(track, null)));
+          }
+        }
+      }
+      updateCounts();
+      if (currentView !== "admin") renderCurrentView();
+      setText("#connection-status", "MUSIC LIBRARY UPDATED · " + tracks.length + " SONGS");
+    } finally {
+      backgroundRefreshBusy = false;
+    }
+  }
+
+  function startBackgroundLibraryRefresh() {
+    window.setInterval(() => {
+      if (!document.hidden) refreshLibraryInBackground(false);
+    }, 120000);
+    window.addEventListener("focus", () => refreshLibraryInBackground(false));
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refreshLibraryInBackground(false);
+    });
+  }
+
   /* ========================================================
      ALBUMS AND ARTISTS
   ======================================================== */
@@ -3498,6 +3574,7 @@
       `${profile.username}${isAdmin ? " · ADMIN" : ""}`);
 
     scanLibrary();
+    startBackgroundLibraryRefresh();
 
     console.log("MSMI MUSIC started:", {
       username: profile.username,
