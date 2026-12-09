@@ -1066,6 +1066,33 @@
     return speed > 0 ? `${Math.round(speed)} B/s` : "Starting";
   }
 
+  function updateAlbumDownloadBadge(track) {
+    if (currentView !== "albums" || !track?.path) return;
+    const albums = getAlbums();
+    const albumIndex = albums.findIndex(album =>
+      album.tracks.some(item => item.path === track.path)
+    );
+    if (albumIndex < 0) return;
+
+    const album = albums[albumIndex];
+    const card = document.querySelector(`[data-album-index="${albumIndex}"]`);
+    const badge = card?.querySelector(".album-offline-status");
+    if (!badge) return;
+
+    const saved = album.tracks.filter(item => offlineDownloadedPaths.has(item.path)).length;
+    const active = album.tracks.filter(item => downloadingTracks.has(item.path)).length;
+    const speed = album.tracks.reduce((sum, item) =>
+      sum + (downloadProgress.get(item.path)?.speedBps || 0), 0);
+
+    badge.textContent = active
+      ? `DOWNLOADING ${saved + active}/${album.tracks.length} · ${speed > 0 ? formatDownloadSpeed(speed) : "STARTING"}`
+      : saved === album.tracks.length
+        ? `✓ OFFLINE READY · ${saved}/${album.tracks.length}`
+        : `OFFLINE ${saved}/${album.tracks.length}`;
+    badge.classList.toggle("is-downloading", active > 0);
+    badge.classList.toggle("is-offline", saved === album.tracks.length && offlineStatusReady);
+  }
+
   function offlineStatusMarkup(track) {
     const path = track?.path || "";
     if (downloadingTracks.has(path)) {
@@ -1375,7 +1402,8 @@
           speedBps: 0,
           lastLoaded: 0,
           lastAt: 0,
-          lastBadgeUpdate: 0
+          lastBadgeUpdate: 0,
+          lastAlbumBadgeUpdate: 0
         });
 
         try {
@@ -1415,6 +1443,10 @@
                   : "Starting";
                 badge.textContent = `${speed} · ${percent}`;
               }
+            }
+            if (currentView === "albums" && wallNow - progress.lastAlbumBadgeUpdate >= 700) {
+              progress.lastAlbumBadgeUpdate = wallNow;
+              updateAlbumDownloadBadge(track);
             }
           });
 
