@@ -555,24 +555,41 @@
     try {
       makeURLs();
 
-      const response = await fetch(api, { cache: "no-store" });
-      if (!response.ok) throw new Error(`GitHub API ${response.status}`);
-
-      const data = await response.json();
       const prefix = folder.replace(/^\/|\/$/g, "") + "/";
+      const extensions = ["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"];
+      let files = [];
+      let treeError = null;
 
-      const extensions = [
-        "mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"
-      ];
+      // Get the live catalog first; use the committed manifest if the
+      // GitHub API is rate-limited or unavailable on a mobile network.
+      try {
+        const response = await fetch(api, { cache: "no-store" });
+        if (!response.ok) throw new Error(`GitHub API ${response.status}`);
+        const data = await response.json();
+        files = (data.tree || []).filter(item => {
+          if (item.type !== "blob" || !item.path.startsWith(prefix)) return false;
+          const ext = item.path.split(".").pop().toLowerCase();
+          return extensions.includes(ext);
+        });
+      } catch (error) {
+        treeError = error;
+        console.warn("GitHub tree API unavailable; trying the music manifest.", error);
+      }
 
-      const files = (data.tree || []).filter(item => {
-        if (item.type !== "blob" || !item.path.startsWith(prefix)) {
-          return false;
+      if (!files.length) {
+        const manifestResponse = await fetch(raw + "music-library.json", { cache: "no-store" });
+        if (!manifestResponse.ok) {
+          throw treeError || new Error(`Music catalog unavailable (HTTP ${manifestResponse.status})`);
         }
+        const manifestData = await manifestResponse.json();
+        files = (manifestData.songs || []).filter(item => {
+          if (!item.path || !item.path.startsWith(prefix)) return false;
+          const ext = item.path.split(".").pop().toLowerCase();
+          return extensions.includes(ext);
+        });
+      }
 
-        const ext = item.path.split(".").pop().toLowerCase();
-        return extensions.includes(ext);
-      });
+      if (!files.length) throw new Error("No playable songs were found in the MSMI_SONG folder.");
 
       tracks = files.map((file, index) => {
         const filename = file.path.split("/").pop();
