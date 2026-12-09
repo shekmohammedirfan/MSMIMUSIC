@@ -14,6 +14,8 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.view.View;
 import android.view.WindowInsets;
+import android.util.Base64;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.SslErrorHandler;
@@ -30,9 +32,25 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.nio.charset.StandardCharsets;
+
 public class MainActivity extends Activity {
     private static final String HOME_URL = "https://msmi-music.vercel.app/";
     private static final String WEBSITE_HOST = "msmi-music.vercel.app";
+    private static final String APP_VERSION = "1.2.2";
+
+    // Local fallback used only if the website's SVG logo cannot be loaded.
+    private static final String FALLBACK_LOGO_SVG =
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'>" +
+            "<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>" +
+            "<stop offset='0' stop-color='#ff8a35'/><stop offset='.48' stop-color='#e9478e'/>" +
+            "<stop offset='1' stop-color='#7137d8'/></linearGradient></defs>" +
+            "<rect x='12' y='12' width='488' height='488' rx='112' fill='#160d25'/>" +
+            "<rect x='24' y='24' width='464' height='464' rx='104' fill='url(#g)'/>" +
+            "<path d='M106 368V132h74l76 106 76-106h74v236h-76V253l-74 103-74-103v115z' fill='white'/>" +
+            "<g fill='white' opacity='.8'><rect x='164' y='407' width='18' height='24' rx='9'/>" +
+            "<rect x='197' y='394' width='18' height='37' rx='9'/><rect x='230' y='382' width='18' height='49' rx='9'/>" +
+            "<rect x='263' y='394' width='18' height='37' rx='9'/><rect x='296' y='407' width='18' height='24' rx='9'/></g></svg>";
 
     private WebView webView;
     private ProgressBar progressBar;
@@ -76,6 +94,12 @@ public class MainActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setDefaultTextEncodingName("UTF-8");
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        // User taps Play in the player; keep network streaming on WebView's
+        // native media pipeline instead of a JavaScript AudioContext.
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setUserAgentString(settings.getUserAgentString() + " MSMIMUSICAndroid/" + APP_VERSION);
         settings.setSupportMultipleWindows(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -95,6 +119,13 @@ public class MainActivity extends Activity {
             public void onProgressChanged(WebView view, int newProgress) {
                 progressBar.setProgress(newProgress);
                 progressBar.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
+            }
+
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+                android.util.Log.d("MSMIMUSIC-WebView",
+                        message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")");
+                return true;
             }
         });
 
@@ -121,6 +152,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 progressBar.setVisibility(View.GONE);
                 appLoadingScreen.setVisibility(View.GONE);
+                installLocalLogoFallback(view);
                 CookieManager.getInstance().flush();
             }
 
@@ -149,6 +181,25 @@ public class MainActivity extends Activity {
 
         webView.setBackgroundColor(Color.rgb(9, 7, 20));
         webView.loadUrl(HOME_URL);
+    }
+
+    private void installLocalLogoFallback(WebView view) {
+        String encoded = Base64.encodeToString(
+                FALLBACK_LOGO_SVG.getBytes(StandardCharsets.UTF_8),
+                Base64.NO_WRAP
+        );
+        String script =
+                "(function() {" +
+                "var fallback='data:image/svg+xml;base64," + encoded + "';" +
+                "document.querySelectorAll('img').forEach(function(img) {" +
+                "var source=img.getAttribute('src')||'';" +
+                "if(source.indexOf('msmi-logo.svg')===-1) return;" +
+                "var repair=function(){img.src=fallback;};" +
+                "img.addEventListener('error',repair,{once:true});" +
+                "if(img.complete && img.naturalWidth===0) repair();" +
+                "});" +
+                "})();";
+        view.evaluateJavascript(script, null);
     }
 
     private void applySystemBarInsets() {
