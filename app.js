@@ -1131,6 +1131,71 @@
     }
   }
 
+
+  function syncAndroidMediaSession(track = tracks[currentIndex]) {
+    if (!track) return;
+    const artwork = track.art || "";
+    const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+    try {
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.name || "MSMI MUSIC",
+          artist: track.artist || "Unknown Artist",
+          album: track.album || "MSMI MUSIC",
+          artwork: artwork ? [{ src: artwork, sizes: "512x512", type: "image/jpeg" }] : []
+        });
+        navigator.mediaSession.playbackState = audio.paused ? "paused" : "playing";
+        if (navigator.mediaSession.setPositionState && duration > 0) {
+          navigator.mediaSession.setPositionState({
+            duration,
+            playbackRate: audio.playbackRate || 1,
+            position: Math.min(position, duration)
+          });
+        }
+      }
+    } catch (error) {
+      console.debug("Browser media session metadata unavailable:", error);
+    }
+    // Native Android bridge creates the system notification and lock-screen controls.
+    try {
+      if (IS_ANDROID_APP && window.MSMIMedia) {
+        window.MSMIMedia.updateMetadata(
+          String(track.name || "MSMI MUSIC"),
+          String(track.artist || "Unknown Artist"),
+          String(track.album || "MSMI MUSIC"),
+          String(artwork || "")
+        );
+        window.MSMIMedia.updatePlayback(!audio.paused, position, duration);
+      }
+    } catch (error) {
+      console.debug("Android media notification bridge unavailable:", error);
+    }
+  }
+
+  function installMediaSessionActions() {
+    if (!("mediaSession" in navigator)) return;
+    const actions = {
+      play: () => { if (audio.paused) togglePlay(); },
+      pause: () => { if (!audio.paused) audio.pause(); },
+      previoustrack: () => previousTrack(),
+      nexttrack: () => nextTrack(),
+      seekbackward: details => { audio.currentTime = Math.max(0, audio.currentTime - (details.seekOffset || 10)); },
+      seekforward: details => { audio.currentTime = Math.min(audio.duration || Infinity, audio.currentTime + (details.seekOffset || 10)); },
+      seekto: details => { if (Number.isFinite(details.seekTime)) audio.currentTime = details.seekTime; }
+    };
+    Object.entries(actions).forEach(([name, handler]) => {
+      try { navigator.mediaSession.setActionHandler(name, handler); } catch {}
+    });
+  }
+
+  window.MSMI_ANDROID_MEDIA = {
+    togglePlay: () => togglePlay(),
+    nextTrack: () => nextTrack(),
+    previousTrack: () => previousTrack(),
+    seekTo: seconds => { if (Number.isFinite(Number(seconds))) audio.currentTime = Number(seconds); }
+  };
+
   function updateNowPlayingDetails() {
     const track = tracks[currentIndex];
     if (!track) return;
@@ -1164,6 +1229,7 @@
         ? `<img src="${track.art}" alt="Album artwork">`
         : "♫";
     }
+    syncAndroidMediaSession(track);
 
     const miniCover = $("#mini-cover");
     if (miniCover) miniCover.innerHTML = track.art
@@ -3058,14 +3124,11 @@
           const albumPlaying = !audio.paused && album.tracks.some(track => track.path === tracks[currentIndex]?.path);
           return `
             <button class="msmi-collection-card album-image-card" data-album-index="${i}">
-              <div class="album-vinyl-stage">
-                <div class="album-vinyl ${albumPlaying ? "is-spinning" : ""}" data-album-name="${escapeHTML(album.name)}">
-                  ${album.art
-                    ? `<img class="album-vinyl-art" src="${album.art}" alt="${escapeHTML(album.name)} cover art" loading="lazy" decoding="async" fetchpriority="low">`
-                    : `<div class="album-vinyl-art album-vinyl-fallback">♫</div>`}
-                  <span class="album-vinyl-spindle"></span>
-                </div>
-                <span class="album-vinyl-glow"></span>
+              <div class="album-square-stage">
+                ${album.art
+                  ? `<img class="album-cover-image" src="${album.art}" alt="${escapeHTML(album.name)} album cover" loading="lazy" decoding="async">`
+                  : `<div class="album-cover-fallback"><span>♫</span><small>${escapeHTML(album.name)}</small></div>`}
+                ${albumPlaying ? '<span class="album-playing-indicator">NOW PLAYING</span>' : ""}
               </div>
               <strong>${escapeHTML(album.name)}</strong>
               <span>${escapeHTML(album.artist)}</span>
@@ -3692,15 +3755,18 @@
       });
     });
 
+    installMediaSessionActions();
     audio.addEventListener("waiting", () => showLoading("Buffering your music..."));
     audio.addEventListener("playing", hideLoading);
     audio.addEventListener("canplay", hideLoading);
     audio.addEventListener("play", () => {
       updatePlayButton();
       updateNowPlayingDetails();
+      syncAndroidMediaSession();
     });
     audio.addEventListener("pause", () => {
       updatePlayButton();
+      syncAndroidMediaSession();
       savePlaybackState(true);
     });
 
@@ -3725,6 +3791,7 @@
 
       setText("#current-time", formatTime(audio.currentTime));
       setText("#detail-current", formatTime(audio.currentTime));
+      if (IS_ANDROID_APP && Math.floor(audio.currentTime) % 3 === 0) syncAndroidMediaSession();
       savePlaybackState(false);
     });
 
