@@ -2064,3 +2064,342 @@ input:focus-visible {
     transition-duration: .01ms !important;
   }
 }
+
+/* =========================================
+   MSMI MUSIC - ALBUM & ARTIST EXPERIENCE
+   ========================================= */
+
+.collection-view {
+  margin-top: 28px;
+  animation: collectionFade .35s ease;
+}
+
+.collection-view.hidden {
+  display: none !important;
+}
+
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 22px;
+  margin: 24px 0 36px;
+}
+
+.album-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(255,255,255,.07);
+  border-radius: 17px;
+  background: rgba(255,255,255,.035);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .25s, background .25s, border-color .25s;
+  font: inherit;
+}
+
+.album-card:hover {
+  transform: translateY(-5px);
+  background: rgba(145,95,255,.12);
+  border-color: rgba(169,125,255,.45);
+}
+
+.album-card > img,
+.album-art-generated {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 12px;
+  margin-bottom: 14px;
+  background: linear-gradient(145deg,#27104e,#6d35b5,#17102e);
+}
+
+.album-card strong,
+.album-card span,
+.album-card small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-card strong {
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+
+.album-card span {
+  color: #aaa2ba;
+  font-size: 12px;
+  margin-bottom: 9px;
+}
+
+.album-card small {
+  color: #9e7be9;
+  font-size: 9px;
+  letter-spacing: 1.2px;
+}
+
+.album-art-generated {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: white;
+  background:
+    radial-gradient(circle at 70% 25%,rgba(214,173,255,.6),transparent 28%),
+    linear-gradient(145deg,#180c36,#7544c9 55%,#17102e);
+}
+
+.album-art-generated span {
+  font-size: 60px;
+  color: white;
+}
+
+.album-art-generated small {
+  color: rgba(255,255,255,.7);
+  letter-spacing: 3px;
+  font-size: 9px;
+}
+
+.artist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(155px,1fr));
+  gap: 18px;
+  margin: 24px 0 36px;
+}
+
+.artist-card {
+  padding: 22px 12px;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 11px;
+  border: 1px solid rgba(255,255,255,.07);
+  border-radius: 17px;
+  color: white;
+  background: rgba(255,255,255,.035);
+  cursor: pointer;
+  font: inherit;
+  transition: .25s;
+}
+
+.artist-card:hover {
+  transform: translateY(-4px);
+  background: rgba(145,95,255,.12);
+  border-color: rgba(169,125,255,.45);
+}
+
+.artist-avatar {
+  display: grid;
+  place-items: center;
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  color: white;
+  font-size: 42px;
+  background: linear-gradient(145deg,#27104e,#8a55dc,#21133f);
+  box-shadow: 0 10px 30px rgba(113,66,200,.2);
+}
+
+.artist-avatar.large {
+  width: 150px;
+  height: 150px;
+  font-size: 65px;
+  flex-shrink: 0;
+}
+
+.artist-card strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artist-card small {
+  color: #a991d8;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.album-detail-head,
+.artist-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 25px 0 30px;
+}
+
+.album-detail-head > img,
+.album-detail-head > .album-art-generated {
+  width: 190px;
+  height: 190px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 17px;
+  flex-shrink: 0;
+}
+
+.album-detail-head small,
+.artist-detail-head small {
+  color: #ac8bea;
+  letter-spacing: 2px;
+  font-size: 10px;
+}
+
+.album-detail-head h2,
+.artist-detail-head h2 {
+  font-size: clamp(25px,4vw,42px);
+  margin: 9px 0;
+  overflow-wrap: anywhere;
+}
+
+.album-detail-head p,
+.artist-detail-head p {
+  color: #aaa2ba;
+  font-size: 13px;
+}
+
+.back-collection {
+  border: 0;
+  background: transparent;
+  color: #b89aff;
+  font-weight: 800;
+  letter-spacing: 1px;
+  cursor: pointer;
+  padding: 10px 0;
+}
+
+.album-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 15px 0 35px;
+}
+
+.simple-track {
+  width: 100%;
+  min-height: 65px;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 9px 13px;
+  color: white;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.simple-track:hover {
+  background: rgba(255,255,255,.07);
+}
+
+.simple-track > span:nth-of-type(1) {
+  color: #8d829f;
+  width: 24px;
+}
+
+.simple-track > span:nth-of-type(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.simple-track strong,
+.simple-track small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.simple-track small {
+  color: #9d94aa;
+  font-size: 11px;
+}
+
+.simple-cover {
+  width: 43px;
+  height: 43px;
+  object-fit: cover;
+  border-radius: 7px;
+}
+
+.generated-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 3px;
+  background: linear-gradient(145deg,#27104e,#7544c9,#17102e);
+  color: white;
+}
+
+.generated-cover span {
+  font-size: 22px;
+}
+
+.generated-cover small {
+  font-size: 7px;
+  letter-spacing: 1px;
+}
+
+.track-cover {
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.mini-cover img,
+.mini-cover-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+.player-bar {
+  backdrop-filter: blur(25px);
+}
+
+@keyframes collectionFade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 700px) {
+  .album-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 12px;
+  }
+
+  .artist-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+
+  .album-detail-head,
+  .artist-detail-head {
+    gap: 16px;
+    align-items: flex-start;
+  }
+
+  .album-detail-head > img,
+  .album-detail-head > .album-art-generated {
+    width: 115px;
+    height: 115px;
+  }
+
+  .artist-avatar.large {
+    width: 105px;
+    height: 105px;
+    font-size: 45px;
+  }
+}
