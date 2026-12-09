@@ -10,20 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#090714"
-        android:overScrollMode="never" />
-
-    <ProgressBar
-        android:id="@+id/page_progress"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:layout_gravity="top"
-        android:max="100"
-        android:progress="0"
-        android:progressTint="#B77AFF"
-        android:progressBackgroundTint="#30203F" />
-
-    <LinearLayout
+        android:overScrollMode="never" /><LinearLayout
         android:id="@+id/offline_panel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -70,50 +57,4 @@
             android:textColor="#FFFFFF" />
     </LinearLayout>
 
-    <!-- Native branded launch/loading screen shown while the website opens. -->
-    <LinearLayout
-        android:id="@+id/app_loading_screen"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#090714"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:visibility="visible">
-
-        <ImageView
-            android:layout_width="132dp"
-            android:layout_height="132dp"
-            android:contentDescription="@string/app_name"
-            android:scaleType="fitCenter"
-            android:src="@drawable/msmi_splash_logo" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:letterSpacing="0.18"
-            android:text="MSMI MUSIC"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <ProgressBar
-            style="?android:attr/progressBarStyle"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:layout_marginTop="22dp"
-            android:indeterminate="true"
-            android:indeterminateTint="#B77AFF" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:letterSpacing="0.12"
-            android:text="YOUR SOUND. YOUR WORLD."
-            android:textColor="#B9A9CE"
-            android:textSize="9sp" />
-    </LinearLayout>
 </FrameLayout>
