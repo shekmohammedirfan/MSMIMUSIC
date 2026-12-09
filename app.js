@@ -228,11 +228,12 @@
   }
 
   function fileURL(path) {
-    const safeBranch = encodeURIComponent(branch);
     const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-    // jsDelivr's edge cache serves both the website and Android app. GitHub
-    // Raw remains available as the automatic download/playback fallback.
-    return `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${safeBranch}/${encodedPath}`;
+    if (IS_ANDROID_APP) {
+      const safeBranch = encodeURIComponent(branch);
+      return "https://cdn.jsdelivr.net/gh/" + owner + "/" + repo + "@" + safeBranch + "/" + encodedPath;
+    }
+    return raw + encodedPath;
   }
 
   function githubRawFileURL(track) {
@@ -1222,7 +1223,9 @@
   }
 
   async function downloadOfflineBlob(track, onProgress) {
-    const urls = [...new Set([track.url, githubRawFileURL(track)].filter(Boolean))];
+    // Use the CDN first for explicit offline downloads on both clients.
+    // Normal web playback and metadata scanning keep their existing URLs.
+    const urls = [...new Set([cdnFileURL(track), track.url, githubRawFileURL(track)].filter(Boolean))];
     let lastError = null;
     for (const url of urls) {
       for (let attempt = 0; attempt < 2; attempt++) {
