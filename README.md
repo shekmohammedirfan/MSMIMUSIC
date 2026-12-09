@@ -148,3 +148,13 @@ http://localhost:8000
 
 
 
+
+
+## Admin music uploads and instant registration
+
+1. Open the Supabase Dashboard for the project connected in `config.js`.
+2. Open **SQL Editor** and run `supabase_music_management.sql` once. This creates the admin-only music upload storage, uploaded-song catalogue, playlist deletion permissions, and common-code instant-activation RPC.
+3. In **Authentication → Providers → Email**, turn off email confirmations if you want a valid common registration code to sign the new user in immediately. Supabase does not issue a login session before required email confirmation is complete.
+4. Sign in with the approved admin account, open **Admin → Music library**, and upload an audio file plus optional artwork.
+
+Uploaded files are stored in the public-read `msmi-music` bucket; only approved admins can upload or delete. GitHub repository songs remain read-only from the web client because no GitHub write token is exposed in browser code. The app checks the GitHub music folder in the background approximately every two minutes and also refreshes immediately after an admin upload.

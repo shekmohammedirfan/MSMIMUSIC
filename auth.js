@@ -465,15 +465,33 @@
       );
     }
 
-    // Do not keep an automatically created session.
-    if (data.session) {
-      await supabase.auth.signOut();
+    // Instant activation requires Supabase Email Confirmations to be disabled.
+    // With a session, the server validates the same common code again and
+    // approves this account before the player is opened.
+    if (!data.session) {
+      message(
+        "Account created, but automatic login is waiting for email confirmation. Ask the admin to disable Email Confirmations in Supabase Authentication settings to enable instant common-code login.",
+        "error"
+      );
+      return;
     }
 
-    message(
-      "Registration submitted! Your account is waiting for admin approval.",
-      "success"
+    const { data: activated, error: activationError } = await supabase.rpc(
+      "msmimusic_activate_registration_code",
+      { p_code: accessCode }
     );
+
+    if (activationError || activated !== true) {
+      await supabase.auth.signOut();
+      throw new Error(
+        activationError?.message ||
+        "The common code could not activate this account. Ask the admin to run supabase_music_management.sql."
+      );
+    }
+
+    const userProfile = await getApprovedProfile(data.user.id);
+    saveUserSession(data.user, userProfile);
+    startMusicPlayer();
 
     $("auth-password").value = "";
     $("auth-confirm").value = "";

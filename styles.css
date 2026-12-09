@@ -835,7 +835,7 @@ input:focus-visible {
 .track-header,
 .track-row {
   display: grid;
-  grid-template-columns: 42px minmax(160px, 2fr) 90px 110px 45px 65px;
+  grid-template-columns: 42px minmax(180px, 2fr) 76px 88px 38px 48px 42px minmax(105px, .8fr);
   align-items: center;
   gap: 10px;
 }
@@ -2473,24 +2473,40 @@ input:focus-visible {
 }
 
 .now-disc-cover {
-  position: relative;
+  position: absolute;
   z-index: 2;
-  width: 66px;
-  height: 66px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   display: grid;
   place-items: center;
   overflow: hidden;
-  border: 4px solid #3b2b4c;
+  border: 0;
   border-radius: 50%;
   color: white;
   background: linear-gradient(145deg,#d2a4ff,#8746e8,#d86ed6);
-  font-size: 27px;
+  font-size: 52px;
 }
 
 .now-disc-cover img {
   width: 100%;
   height: 100%;
+  display: block;
   object-fit: cover;
+  border-radius: 50%;
+}
+
+.now-disc-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at center, transparent 0 5px, #100b18 5.5px 7px, transparent 7.5px),
+    repeating-radial-gradient(circle at center, transparent 0 17px, rgba(255,255,255,.12) 18px, transparent 19px 27px),
+    linear-gradient(135deg, rgba(255,255,255,.18), transparent 38%, rgba(0,0,0,.18));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), inset 0 0 24px rgba(0,0,0,.32);
 }
 
 .now-disc-hole {
@@ -2990,8 +3006,11 @@ input:focus-visible {
 .expanded-topline { display:flex; justify-content:space-between; color:#a98bcf; font-size:10px; font-weight:900; letter-spacing:2px; padding-right:65px; }
 .expanded-layout { width:min(1250px,100%); min-height:calc(100vh - 100px); margin:25px auto 0; display:grid; grid-template-columns:minmax(0,1.1fr) minmax(300px,.9fr); align-items:center; gap:clamp(30px,6vw,90px); }
 .expanded-main { min-width:0; display:flex; flex-direction:column; align-items:center; }
-.expanded-art-wrap { width:min( min(58vh,440px), 90%); aspect-ratio:1; padding:12px; border-radius:25px; background:linear-gradient(145deg,rgba(255,255,255,.14),rgba(255,255,255,.02)); box-shadow:0 30px 100px #0009,0 0 70px rgba(159,92,255,.18); }
-.expanded-art { width:100%; height:100%; display:grid; place-items:center; overflow:hidden; border-radius:17px; background:var(--gradient); font-size:100px; }
+.expanded-art-wrap { width:min( min(58vh,440px), 90%); aspect-ratio:1; padding:12px; border-radius:50%; background:repeating-radial-gradient(circle,#30283f 0 1px,#09070f 2px 5px); box-shadow:0 30px 100px #0009,0 0 70px rgba(159,92,255,.24),inset 0 0 0 8px #282036; }
+.expanded-art { position:relative; width:100%; height:100%; display:grid; place-items:center; overflow:hidden; border:7px solid #30243e; border-radius:50%; background:var(--gradient); font-size:100px; box-shadow:inset 0 0 0 1px rgba(255,255,255,.15); }
+.expanded-art::after { content:""; position:absolute; inset:0; pointer-events:none; border-radius:50%; background:radial-gradient(circle at center,transparent 0 9px,#100b18 10px 13px,transparent 14px),repeating-radial-gradient(circle at center,transparent 0 38px,rgba(255,255,255,.12) 39px,transparent 40px 58px),linear-gradient(135deg,rgba(255,255,255,.2),transparent 38%,rgba(0,0,0,.2)); box-shadow:inset 0 0 35px rgba(0,0,0,.4); }
+.expanded-art img { width:100%; height:100%; display:block; object-fit:cover; border-radius:50%; }
+#expanded-player .expanded-art-wrap.is-spinning { animation:msmiDiscSpin 8s linear infinite; }
 .expanded-track-info { width:min(100%,560px); margin-top:28px; text-align:center; }
 .expanded-track-info h1 { margin-top:10px; font:800 clamp(25px,3vw,39px) "Outfit",sans-serif; overflow-wrap:anywhere; }
 .expanded-track-info p { margin-top:8px; color:#c3b5d5; font-size:15px; }
@@ -3669,4 +3688,668 @@ body.expanded-player-open { overflow:hidden; }
   .track-header { grid-template-columns:24px minmax(0,1fr) 26px 104px; gap:6px; }
   .track-row { grid-template-columns:24px minmax(0,1fr) 26px 26px 108px; }
   .offline-track-status { min-width:104px; max-width:104px; font-size:6px; }
+}
+
+
+/* MSMI MUSIC 1.3 — low-cost vinyl artwork, playback motion and admin studio */
+.album-vinyl-stage {
+  position:relative; display:grid; place-items:center; width:100%; aspect-ratio:1;
+  margin:0 0 14px; overflow:hidden; border-radius:16px;
+  background:radial-gradient(circle at 50% 50%,#38244f 0,#171020 58%,#0c0914 100%);
+  isolation:isolate;
+}
+.album-vinyl {
+  position:relative; width:88%; aspect-ratio:1; border-radius:50%; display:grid; place-items:center;
+  overflow:hidden; border:1px solid #ffffff28;
+  background:repeating-radial-gradient(circle at center,#19151f 0 2px,#292332 3px 4px,#100d16 5px 7px);
+  box-shadow:0 12px 30px #0009,inset 0 0 0 2px #ffffff0d,inset 0 0 0 9px #0005;
+  transform:translateZ(0);
+}
+.album-vinyl::before,.album-vinyl::after {
+  content:""; position:absolute; inset:7%; border:1px solid #ffffff1c; border-radius:50%; pointer-events:none;
+}
+.album-vinyl::after { inset:14%; border-color:#ffffff12; }
+.album-vinyl-art {
+  position:relative; z-index:2; width:64%; height:64%; aspect-ratio:1; display:grid; place-items:center;
+  border:4px solid #342641; border-radius:50%; object-fit:cover; overflow:hidden;
+  box-shadow:0 0 0 1px #d6a5ff88,0 4px 15px #0009;
+}
+.album-vinyl-fallback { color:#fff; font-size:clamp(28px,4vw,48px); background:linear-gradient(145deg,#d2a4ff,#8746e8,#d86ed6); }
+.album-vinyl-spindle { position:absolute; z-index:3; width:8px; height:8px; border-radius:50%; border:1px solid #fff9; background:#100b17; box-shadow:0 0 0 3px #ffffff15; }
+.album-vinyl-glow { position:absolute; inset:3%; border-radius:50%; pointer-events:none; background:radial-gradient(circle,#b779ff20,transparent 66%); opacity:.6; }
+.album-vinyl.is-spinning { animation:msmiAlbumSpin 8s linear infinite; will-change:transform; }
+@keyframes msmiAlbumSpin { to { transform:translateZ(0) rotate(360deg); } }
+.album-image-card { position:relative; overflow:hidden; border-color:#ffffff14; background:linear-gradient(150deg,#171125dd,#0d0a16f5); transition:transform .22s,border-color .22s,box-shadow .22s; }
+.album-image-card:hover { transform:translateY(-4px); border-color:#b77aff88; box-shadow:0 16px 34px #0008,0 0 24px #9b5cff18; }
+.album-image-card strong { color:#fbf7ff; }
+.album-image-card .album-offline-status { position:relative; z-index:1; }
+.album-image-card:active { transform:scale(.985); }
+.admin-upload-panel,.admin-uploaded-library { padding:18px; margin:0 0 16px; border:1px solid #b77aff2e; border-radius:16px; background:linear-gradient(145deg,#1b1430d9,#100c1c); box-shadow:0 12px 32px #0004; }
+.admin-upload-panel h3,.admin-library-heading h3 { margin:6px 0 8px; color:#fff; font:700 19px Outfit,sans-serif; }
+.admin-upload-panel>p { margin:0 0 15px; color:#a99fba; font-size:12px; line-height:1.6; }
+.admin-upload-panel .msmi-form { display:grid; gap:10px; }
+.admin-upload-panel .msmi-form input[type=file] { width:100%; min-height:42px; padding:9px; color:#dcd2eb; border:1px dashed #a879e866; border-radius:10px; background:#ffffff08; }
+.admin-upload-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.admin-upload-fields>div { min-width:0; display:grid; gap:7px; }
+.admin-upload-fields input { width:100%; min-width:0; height:40px; padding:0 10px; color:#fff; border:1px solid #ffffff20; border-radius:9px; background:#ffffff08; }
+.admin-upload-panel label { color:#bca8d8; font-size:9px; font-weight:800; letter-spacing:1.2px; }
+.admin-upload-status { display:block; min-height:18px; color:#a99fba; font-size:10px; }
+.admin-library-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.admin-library-heading span { color:#bca8d8; font-size:11px; }
+.admin-uploaded-song-list { display:grid; gap:8px; }
+.admin-uploaded-song { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px; border:1px solid #ffffff12; border-radius:11px; background:#ffffff06; }
+.admin-uploaded-song-copy { min-width:0; display:grid; gap:5px; }
+.admin-uploaded-song-copy strong { overflow:hidden; color:#fff; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.admin-uploaded-song-copy small { color:#a99fba; font-size:10px; }
+.danger-action { color:#ff9caa !important; border-color:#ff738a44 !important; }
+@media(max-width:700px) { .admin-upload-fields { grid-template-columns:1fr; } .admin-upload-panel,.admin-uploaded-library { padding:13px; } .album-vinyl-stage { border-radius:12px; } }
+@media(prefers-reduced-motion:reduce) { .album-vinyl.is-spinning { animation:none; } .album-image-card:hover { transform:none; } }
+
+
+/* Subtle playback motion: GPU transforms only, no layout-heavy animation. */
+.track-row.playing { animation:msmiTrackGlow 3.2s ease-in-out infinite; }
+.track-row.playing .track-name strong::after {
+  content:""; display:inline-block; width:13px; height:12px; margin-left:9px; vertical-align:-2px;
+  background:linear-gradient(to top,#d7b5ff 0 100%) 0 100%/2px 45% no-repeat,
+    linear-gradient(to top,#d7b5ff 0 100%) 4px 100%/2px 85% no-repeat,
+    linear-gradient(to top,#d7b5ff 0 100%) 8px 100%/2px 60% no-repeat,
+    linear-gradient(to top,#d7b5ff 0 100%) 12px 100%/2px 95% no-repeat;
+  animation:msmiEqualizer .72s ease-in-out infinite alternate;
+}
+@keyframes msmiEqualizer { from { transform:scaleY(.48); opacity:.65; } to { transform:scaleY(1); opacity:1; } }
+@keyframes msmiTrackGlow { 0%,100% { box-shadow:inset 3px 0 var(--purple-bright); } 50% { box-shadow:inset 3px 0 #e17ad9,0 0 18px #9b5cff10; } }
+@media(prefers-reduced-motion:reduce) { .track-row.playing,.track-row.playing .track-name strong::after { animation:none !important; } }
+
+
+/* MSMI MUSIC — Spotify-inspired Discover dashboard and larger vinyl artwork */
+.discover-welcome {
+  position:relative; overflow:hidden; padding:clamp(24px,4vw,42px); margin:4px 0 28px;
+  border:1px solid #bd8cff30; border-radius:22px;
+  background:radial-gradient(ellipse at 85% 20%,#8a4bd944,transparent 38%),linear-gradient(120deg,#241336,#171020 70%);
+}
+.discover-welcome h2 { margin:8px 0 7px; font-size:clamp(25px,4vw,38px); letter-spacing:-1px; }
+.discover-welcome p { margin:0; color:#b9acc9; max-width:620px; }
+.discover-section { margin:28px 0 36px; }
+.discover-section-heading { display:flex; align-items:end; justify-content:space-between; gap:12px; margin-bottom:15px; }
+.discover-section-heading h2 { margin:4px 0 0; font-size:clamp(19px,2.5vw,25px); }
+.discover-section-heading > span { color:#988ba9; font-size:11px; }
+.discover-track-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:13px; }
+.discover-track-card,.discover-album-card { min-width:0; padding:11px; border:1px solid #ffffff10; border-radius:15px; background:#ffffff07; color:#fff; text-align:left; cursor:pointer; transition:transform .2s,border-color .2s,background .2s; }
+.discover-track-card:hover,.discover-album-card:hover { transform:translateY(-4px); border-color:#b77aff80; background:#9b5cff18; }
+.discover-track-art { display:grid; place-items:center; position:relative; aspect-ratio:1; margin-bottom:10px; border-radius:11px; overflow:hidden; color:#fff; font-size:36px; background:linear-gradient(145deg,#30164c,#9156c9,#171020); }
+.discover-track-art img,.discover-album-art img { width:100%; height:100%; object-fit:cover; }
+.discover-track-art i { position:absolute; right:8px; bottom:8px; width:34px; height:34px; display:grid; place-items:center; border-radius:50%; background:#a855f7; color:white; font-style:normal; opacity:0; transform:translateY(5px); transition:.2s; }
+.discover-track-card:hover .discover-track-art i { opacity:1; transform:none; }
+.discover-track-card strong,.discover-track-card small,.discover-album-card strong,.discover-album-card small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.discover-track-card strong,.discover-album-card strong { font-size:13px; margin-bottom:5px; }
+.discover-track-card small,.discover-album-card small { color:#a99bbd; font-size:11px; }
+.discover-album-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:15px; }
+.discover-album-art { display:grid; place-items:center; aspect-ratio:1; overflow:hidden; border-radius:12px; margin-bottom:11px; background:linear-gradient(145deg,#30164c,#9156c9,#171020); color:white; font-size:42px; }
+.discover-see-all { border:0; background:transparent; color:#c99cff; cursor:pointer; font:inherit; }
+.discover-library-footer { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:20px; border-radius:16px; background:#ffffff08; color:#c8bbd8; }
+.album-vinyl-stage { min-height:220px; }
+.album-vinyl { width:98%; box-shadow:0 18px 38px #000b,inset 0 0 0 2px #ffffff12,inset 0 0 0 12px #0006; }
+.album-vinyl-art { width:70%; height:70%; border-width:5px; }
+.album-vinyl-spindle { width:11px; height:11px; }
+.msmi-collection-grid { grid-template-columns:repeat(auto-fill,minmax(205px,1fr)); gap:22px; }
+.album-image-card { padding:15px; }
+.album-image-card .album-vinyl-stage { border-radius:19px; margin-bottom:16px; }
+@media(max-width:600px) {
+ .discover-track-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .discover-album-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .album-vinyl-stage { min-height:0; }
+ .msmi-collection-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+ .album-image-card { padding:9px; }
+ .discover-library-footer { align-items:flex-start; flex-direction:column; }
+}
+
+
+/* MSMI MUSIC 1.3.1 — square album artwork and full-cover player rotation */
+.album-square-stage {
+  position:relative;
+  width:100%;
+  aspect-ratio:1 / 1;
+  overflow:hidden;
+  margin:0 0 12px;
+  border-radius:12px;
+  background:linear-gradient(145deg,#251536,#0e0a18);
+  isolation:isolate;
+}
+.album-square-stage .album-cover-image,
+.album-square-stage .album-cover-fallback {
+  display:grid;
+  width:100%;
+  height:100%;
+  aspect-ratio:1 / 1;
+  object-fit:cover;
+  object-position:center;
+  border-radius:12px;
+  margin:0;
+}
+.album-square-stage .album-cover-fallback { align-content:center; }
+.album-playing-indicator {
+  position:absolute;
+  left:9px;
+  bottom:9px;
+  z-index:2;
+  padding:5px 8px;
+  border:1px solid #ffffff2a;
+  border-radius:20px;
+  color:#fff;
+  background:#120d1ddd;
+  font-size:8px;
+  font-weight:900;
+  letter-spacing:1px;
+}
+.album-image-card { padding:12px; }
+.album-image-card .album-vinyl-stage,
+.album-image-card .album-vinyl { display:none !important; }
+
+/* The upper now-playing card shows the entire square album cover.
+   The cover itself rotates as one lightweight GPU layer during playback. */
+.now-playing-art {
+  width:clamp(210px,32vw,320px);
+  height:auto;
+  flex:0 0 auto;
+  aspect-ratio:1 / 1;
+}
+.now-disc {
+  width:100%;
+  height:100%;
+  aspect-ratio:1 / 1;
+  border:0;
+  border-radius:50%;
+  overflow:hidden;
+  background:transparent;
+  box-shadow:0 18px 48px #0009,0 0 0 1px #ffffff20;
+}
+.now-disc::before,.now-disc::after,.now-disc-hole { display:none; }
+.now-disc-cover {
+  width:100%;
+  height:100%;
+  border:0;
+  border-radius:50%;
+  background:linear-gradient(145deg,#d2a4ff,#8746e8,#d86ed6);
+  box-shadow:none;
+}
+.now-disc-cover img {
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  border-radius:50%;
+}
+.now-disc.disc-playing {
+  animation:msmiFullCoverSpin 18s linear infinite;
+  will-change:transform;
+}
+@keyframes msmiFullCoverSpin {
+  from { transform:rotate(0deg) translateZ(0); }
+  to { transform:rotate(360deg) translateZ(0); }
+}
+@media(max-width:760px) {
+  .now-playing-art { width:min(68vw,270px); }
+}
+@media(prefers-reduced-motion:reduce) {
+  .now-disc.disc-playing { animation:none; }
+}
+
+
+/* All Music: full-width, readable track details on desktop and mobile */
+#library-section.all-music-view .track-header,
+#library-section.all-music-view .track-row {
+  grid-template-columns: 42px minmax(180px, 2fr) 76px 88px 38px 48px 42px minmax(105px, .8fr);
+}
+#library-section.all-music-view .track-list { width: 100%; }
+@media (max-width: 760px) {
+  #library-section.all-music-view .track-header,
+  #library-section.all-music-view .track-row {
+    grid-template-columns: 28px minmax(145px, 1fr) 54px 52px 30px 36px 34px;
+    gap: 6px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  #library-section.all-music-view .track-header span:last-child,
+  #library-section.all-music-view .track-row .offline-track-status { display: none; }
+}
+
+
+/* MSMI MUSIC — rounded now-playing artwork, Discover list mode and album layouts */
+.now-playing-art { display:grid; place-items:center; }
+.now-disc,.now-disc-cover,.now-disc-cover img { border-radius:50% !important; }
+.now-disc { overflow:hidden; box-shadow:0 18px 48px #0009,0 0 0 1px #ffffff24,0 0 34px #a855f733; }
+.now-disc-cover img { object-fit:cover; }
+.collection-view-toolbar,.discover-view-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; color:#a99bbd; font-size:10px; font-weight:800; letter-spacing:1px; }
+.view-mode-switch { display:flex; flex-wrap:wrap; gap:6px; }
+.view-mode-switch button { min-height:34px; padding:7px 11px; border:1px solid #ffffff18; border-radius:9px; color:#bdb0ce; background:#ffffff08; font:700 10px/1.2 "Outfit",sans-serif; cursor:pointer; transition:.18s ease; }
+.view-mode-switch button.active,.view-mode-switch button:hover { color:#fff; border-color:#b77aff80; background:#9b5cff24; }
+.discover-track-meta { display:flex; min-width:0; flex-direction:column; align-items:flex-start; gap:4px; }
+.discover-track-meta .offline-track-status { margin-top:4px; }
+.discover-list-view .discover-track-grid { display:flex; flex-direction:column; gap:7px; }
+.discover-list-view .discover-track-card { display:grid; grid-template-columns:54px minmax(0,1fr); align-items:center; gap:12px; width:100%; min-height:72px; padding:8px 12px; border-radius:12px; }
+.discover-list-view .discover-track-art { width:54px; height:54px; aspect-ratio:1; margin:0; border-radius:50%; }
+.discover-list-view .discover-track-art i { opacity:1; transform:none; width:25px; height:25px; font-size:10px; }
+.discover-list-view .discover-track-meta strong { font-size:13px; }
+.discover-list-view .discover-track-meta small { font-size:11px; }
+.album-layout-list .msmi-collection-grid { display:flex; flex-direction:column; gap:8px; }
+.album-layout-list .album-image-card { display:grid; grid-template-columns:72px minmax(0,1fr); grid-template-rows:auto auto auto; align-items:center; column-gap:13px; width:100%; padding:9px 12px; text-align:left; }
+.album-layout-list .album-square-stage { grid-column:1; grid-row:1 / span 4; width:72px; height:72px; margin:0; border-radius:10px; }
+.album-layout-list .album-square-stage .album-cover-image,.album-layout-list .album-square-stage .album-cover-fallback { border-radius:10px; }
+.album-layout-list .album-image-card > strong,.album-layout-list .album-image-card > span,.album-layout-list .album-image-card > small { min-width:0; text-align:left; }
+.album-layout-list .album-image-card > strong { grid-column:2; align-self:end; }
+.album-layout-list .album-image-card > span,.album-layout-list .album-image-card > small { grid-column:2; }
+.album-layout-compact .msmi-collection-grid { grid-template-columns:repeat(auto-fill,minmax(118px,1fr)); gap:10px; }
+.album-layout-compact .album-image-card { padding:8px; border-radius:12px; }
+.album-layout-compact .album-square-stage { border-radius:50%; width:82%; margin:0 auto 9px; }
+.album-layout-compact .album-square-stage .album-cover-image,.album-layout-compact .album-square-stage .album-cover-fallback { border-radius:50%; }
+.album-layout-compact .album-image-card > strong { font-size:11px; }
+.album-layout-compact .album-image-card > span,.album-layout-compact .album-image-card > small { font-size:9px; }
+@media(max-width:600px) { .collection-view-toolbar,.discover-view-toolbar { align-items:flex-start; flex-direction:column; } .view-mode-switch { width:100%; } .view-mode-switch button { flex:1; } .album-layout-list .album-image-card { grid-template-columns:60px minmax(0,1fr); } .album-layout-list .album-square-stage { width:60px; height:60px; } }
+
+
+/* FIX: force the main Now Playing album artwork to a true circular disc.
+   Keep the player panel and song-details layout unchanged. */
+#now-playing-panel .now-playing-art,
+#now-playing-panel #now-disc {
+  border-radius: 50% !important;
+}
+#now-playing-panel #now-disc {
+  width: 100%;
+  height: 100%;
+  overflow: hidden !important;
+  clip-path: circle(50% at 50% 50%);
+}
+#now-playing-panel #now-disc-cover,
+#now-playing-panel #now-disc-cover img {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 50% !important;
+  overflow: hidden !important;
+}
+#now-playing-panel #now-disc-cover img {
+  display: block;
+  object-fit: cover;
+  object-position: center;
+}
+
+
+/* MSMI MUSIC — album card text separation and playback-synced hero effects */
+.album-image-card {
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:flex-start;
+  min-width:0;
+  min-height:100%;
+  gap:0;
+}
+.album-image-card > .album-square-stage { flex:0 0 auto; }
+.album-image-card > strong {
+  display:-webkit-box !important;
+  min-width:0;
+  margin:2px 0 5px !important;
+  overflow:hidden;
+  white-space:normal !important;
+  overflow-wrap:anywhere;
+  line-height:1.35;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+}
+.album-image-card > span:not(.album-offline-status) {
+  display:-webkit-box !important;
+  min-width:0;
+  margin:0 0 5px !important;
+  overflow:hidden;
+  white-space:normal !important;
+  overflow-wrap:anywhere;
+  line-height:1.35;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+}
+.album-image-card > .album-offline-status {
+  display:inline-flex !important;
+  align-self:flex-start;
+  max-width:100%;
+  min-width:0;
+  margin:5px 0 4px !important;
+  padding:5px 8px;
+  white-space:normal !important;
+  overflow-wrap:anywhere;
+  line-height:1.35;
+}
+.album-image-card > small {
+  display:block !important;
+  min-width:0;
+  margin:2px 0 0 !important;
+  overflow:hidden;
+  white-space:normal !important;
+  overflow-wrap:anywhere;
+  line-height:1.35;
+}
+.album-layout-list .album-image-card {
+  display:grid;
+  grid-template-columns:72px minmax(0,1fr);
+  grid-template-rows:auto auto auto auto;
+  align-items:center;
+  row-gap:3px;
+}
+.album-layout-list .album-image-card > .album-square-stage {
+  grid-column:1;
+  grid-row:1 / span 4;
+  width:72px;
+  height:72px;
+  min-height:0;
+}
+.album-layout-list .album-image-card > strong { grid-column:2; grid-row:1; }
+.album-layout-list .album-image-card > span:not(.album-offline-status) { grid-column:2; grid-row:2; }
+.album-layout-list .album-image-card > .album-offline-status { grid-column:2; grid-row:3; }
+.album-layout-list .album-image-card > small { grid-column:2; grid-row:4; }
+@media(max-width:600px) {
+  .album-layout-list .album-image-card { grid-template-columns:60px minmax(0,1fr); }
+  .album-layout-list .album-image-card > .album-square-stage { width:60px; height:60px; }
+}
+.hero .hero-equalizer i,
+.hero .floating-note,
+.hero .vinyl {
+  animation-play-state:paused;
+}
+.hero.is-playing .hero-equalizer i,
+.hero.is-playing .floating-note,
+.hero.is-playing .vinyl {
+  animation-play-state:running;
+}
+.hero.is-playing .hero-equalizer i {
+  animation-duration:.38s;
+}
+.hero.is-playing .vinyl {
+  animation:vinylSpin 9s linear infinite;
+  filter:drop-shadow(0 0 18px rgba(180,120,255,.5));
+}
+.hero.is-playing .hero-bottom-glow {
+  opacity:.62;
+  animation:heroBeat 1.15s ease-in-out infinite alternate;
+}
+.hero.is-playing .hero-ring {
+  animation:heroRingPulse 2.2s ease-in-out infinite alternate;
+}
+@keyframes heroBeat {
+  from { transform:scale(.92); opacity:.32; }
+  to { transform:scale(1.18); opacity:.72; }
+}
+@keyframes heroRingPulse {
+  from { opacity:.32; }
+  to { opacity:.9; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .hero.is-playing .hero-equalizer i,
+  .hero.is-playing .floating-note,
+  .hero.is-playing .vinyl,
+  .hero.is-playing .hero-bottom-glow,
+  .hero.is-playing .hero-ring { animation:none !important; }
+}
+
+
+/* Discover: prevent Recently Played / Quick Picks card collisions */
+.discover-section {
+  min-width:0;
+  width:100%;
+  margin:0 0 clamp(24px,3vw,38px);
+  clear:both;
+}
+.discover-section-heading {
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 16px;
+  margin:0 0 16px;
+}
+.discover-section-heading > div { min-width:0; }
+.discover-section-heading h2 {
+  line-height:1.2;
+  overflow-wrap:anywhere;
+}
+.discover-section-heading > span {
+  flex:0 0 auto;
+  line-height:1.4;
+}
+.discover-track-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,168px),1fr));
+  align-items:stretch;
+  gap:16px;
+  width:100%;
+  min-width:0;
+}
+.discover-track-card {
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:flex-start;
+  gap:0;
+  min-width:0;
+  min-height:0;
+  height:100%;
+  padding:12px;
+  overflow:hidden;
+  text-align:left;
+  isolation:isolate;
+  -webkit-tap-highlight-color:transparent;
+}
+.discover-track-card .discover-track-art {
+  flex:0 0 auto;
+  width:100%;
+  min-width:0;
+  aspect-ratio:1 / 1;
+  margin:0 0 12px;
+  overflow:hidden;
+  border-radius:12px;
+}
+.discover-track-art img {
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  transition:transform .35s ease,filter .25s ease;
+}
+.discover-track-meta {
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:flex-start;
+  gap:5px;
+  width:100%;
+  min-width:0;
+  min-height:58px;
+  overflow:hidden;
+}
+.discover-track-meta strong {
+  display:-webkit-box;
+  width:100%;
+  min-width:0;
+  margin:0;
+  overflow:hidden;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.35;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+}
+.discover-track-meta small {
+  display:-webkit-box;
+  width:100%;
+  min-width:0;
+  overflow:hidden;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.35;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+}
+.discover-track-meta .offline-track-status {
+  display:inline-flex;
+  align-self:flex-start;
+  max-width:100%;
+  min-width:0;
+  margin:3px 0 0;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.3;
+}
+.discover-track-art i {
+  z-index:2;
+  right:10px;
+  bottom:10px;
+  width:42px;
+  height:42px;
+  border:1px solid #ffffff55;
+  box-shadow:0 7px 22px #0009,0 0 18px #a855f788;
+  background:linear-gradient(145deg,#c084fc,#7c3aed);
+  font-size:15px;
+  font-style:normal;
+  opacity:0;
+  transform:scale(.78) translateY(6px);
+  transition:opacity .2s ease,transform .2s ease;
+  pointer-events:none;
+}
+.discover-track-card:hover .discover-track-art i,
+.discover-track-card:focus-visible .discover-track-art i,
+.discover-track-card:active .discover-track-art i {
+  opacity:1;
+  transform:scale(1) translateY(0);
+}
+.discover-track-card:hover .discover-track-art img,
+.discover-track-card:focus-visible .discover-track-art img {
+  transform:scale(1.06);
+  filter:brightness(.72);
+}
+.discover-track-card:focus-visible {
+  outline:2px solid #c084fc;
+  outline-offset:3px;
+}
+@media(hover:none), (pointer:coarse) {
+  .discover-track-art i {
+    opacity:1;
+    transform:none;
+    width:38px;
+    height:38px;
+  }
+  .discover-track-card:active .discover-track-art i {
+    transform:scale(.9);
+    filter:brightness(1.15);
+  }
+}
+.discover-list-view .discover-track-grid { gap:9px; }
+.discover-list-view .discover-track-card {
+  display:grid;
+  grid-template-columns:58px minmax(0,1fr);
+  grid-template-rows:1fr;
+  gap:12px;
+  min-height:82px;
+  height:auto;
+  padding:10px 13px;
+}
+.discover-list-view .discover-track-card .discover-track-art {
+  width:58px;
+  height:58px;
+  margin:0;
+}
+.discover-list-view .discover-track-meta { min-height:0; justify-content:center; }
+@media(max-width:420px) {
+  .discover-track-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:11px;
+  }
+  .discover-track-card { padding:9px; border-radius:13px; }
+  .discover-track-card .discover-track-art { margin-bottom:9px; }
+  .discover-track-meta { min-height:62px; }
+  .discover-track-art i { right:7px; bottom:7px; width:34px; height:34px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .discover-track-art img,.discover-track-art i { transition:none !important; }
+}
+
+
+/* =========================================================
+   ALL PLAYLISTS — prevent card text crossing into neighbours
+   Fixes long playlist names and creator labels on every screen.
+========================================================= */
+.msmi-playlist-grid {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 165px), 1fr));
+  align-items: stretch;
+}
+
+.msmi-playlist-grid > .msmi-playlist-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: normal;
+  box-sizing: border-box;
+}
+
+.msmi-playlist-card > .playlist-art {
+  display: grid;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+}
+
+.msmi-playlist-card > strong,
+.msmi-playlist-card > span,
+.msmi-playlist-card > small {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  box-sizing: border-box;
+}
+
+.msmi-playlist-card > strong {
+  line-height: 1.4;
+}
+
+.msmi-playlist-card > span,
+.msmi-playlist-card > small {
+  line-height: 1.45;
+}
+
+@media (max-width: 520px) {
+  .msmi-playlist-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .msmi-playlist-grid > .msmi-playlist-card {
+    padding: 9px;
+  }
+
+  .msmi-playlist-card > strong {
+    font-size: 12px;
+  }
+
+  .msmi-playlist-card > span {
+    font-size: 9px;
+  }
+
+  .msmi-playlist-card > small {
+    font-size: 7px;
+    letter-spacing: .35px;
+  }
 }
