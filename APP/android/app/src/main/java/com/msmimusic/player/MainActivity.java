@@ -37,7 +37,7 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final String HOME_URL = "https://msmi-music.vercel.app/";
     private static final String WEBSITE_HOST = "msmi-music.vercel.app";
-    private static final String APP_VERSION = "1.2.2";
+    private static final String APP_VERSION = "1.2.3";
 
     // Local fallback used only if the website's SVG logo cannot be loaded.
     private static final String FALLBACK_LOGO_SVG =
@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
         applySystemBarInsets();
 
         webView = findViewById(R.id.web_view);
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         progressBar = findViewById(R.id.page_progress);
         offlinePanel = findViewById(R.id.offline_panel);
         offlineMessage = findViewById(R.id.offline_message);
@@ -153,6 +154,7 @@ public class MainActivity extends Activity {
                 progressBar.setVisibility(View.GONE);
                 appLoadingScreen.setVisibility(View.GONE);
                 installLocalLogoFallback(view);
+                refreshAndroidWebAssets(view);
                 CookieManager.getInstance().flush();
             }
 
@@ -160,6 +162,17 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
                     showOfflineMessage("MSMIMUSIC could not connect. Check your internet connection and try again.");
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                            android.webkit.WebResourceResponse response) {
+                int status = response != null ? response.getStatusCode() : -1;
+                android.util.Log.w("MSMIMUSIC-WebView",
+                        "HTTP " + status + " while loading " + request.getUrl());
+                if (request.isForMainFrame() && status >= 400) {
+                    showOfflineMessage("MSMIMUSIC could not load the website (HTTP " + status + "). Please retry.");
                 }
             }
 
@@ -191,13 +204,47 @@ public class MainActivity extends Activity {
         String script =
                 "(function() {" +
                 "var fallback='data:image/svg+xml;base64," + encoded + "';" +
-                "document.querySelectorAll('img').forEach(function(img) {" +
+                "var apply=function(root) {" +
+                "var scope=root&&root.querySelectorAll?root:document;" +
+                "scope.querySelectorAll('img').forEach(function(img) {" +
                 "var source=img.getAttribute('src')||'';" +
                 "if(source.indexOf('msmi-logo.svg')===-1) return;" +
-                "var repair=function(){img.src=fallback;};" +
-                "img.addEventListener('error',repair,{once:true});" +
-                "if(img.complete && img.naturalWidth===0) repair();" +
+                "img.onerror=null;" +
+                "if(img.src!==fallback) img.src=fallback;" +
                 "});" +
+                "};" +
+                "apply(document);" +
+                "if(window.MutationObserver && document.documentElement) {" +
+                "var observer=new MutationObserver(function(){apply(document);});" +
+                "observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});" +
+                "}" +
+                "})();";
+        view.evaluateJavascript(script, null);
+    }
+
+    // Remove an older Android WebView service-worker shell once for this APK
+    // version. IndexedDB is deliberately preserved so explicit offline songs
+    // remain downloaded on this device.
+    private void refreshAndroidWebAssets(WebView view) {
+        String script =
+                "(function() {" +
+                "var key='msmi-android-assets-" + APP_VERSION + "';" +
+                "try { if(localStorage.getItem(key)) return; localStorage.setItem(key,'1'); }" +
+                "catch(e) { return; }" +
+                "var jobs=[];" +
+                "if(window.caches && caches.keys) {" +
+                "jobs.push(caches.keys().then(function(keys) {" +
+                "return Promise.all(keys.filter(function(name){return name.indexOf('msmimusic-')===0;})" +
+                ".map(function(name){return caches.delete(name);}));" +
+                "}));" +
+                "}" +
+                "if(navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {" +
+                "jobs.push(navigator.serviceWorker.getRegistrations().then(function(registrations) {" +
+                "return Promise.all(registrations.map(function(registration){return registration.unregister();}));" +
+                "}));" +
+                "}" +
+                "Promise.all(jobs).then(function(){window.location.reload();})" +
+                ".catch(function(){window.location.reload();});" +
                 "})();";
         view.evaluateJavascript(script, null);
     }
