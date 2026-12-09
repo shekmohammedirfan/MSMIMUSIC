@@ -355,28 +355,28 @@
         return;
       }
 
-      const available = await loadTagReader();
-
-      if (!available) {
-        throw new Error("Metadata library could not load.");
-      }
-
       let completed = 0;
       const total = tracks.length;
 
       // Load previous metadata from the browser cache first. Only uncached
       // tracks request their ID3 tags over the network.
       const uncached = [];
-      for (const track of tracks) {
-        const cached = await getCachedMetadata(track);
+      const cachedRecords = await Promise.all(tracks.map(track => getCachedMetadata(track)));
+      tracks.forEach((track, index) => {
+        const cached = cachedRecords[index];
         if (cached) {
           Object.assign(track, cached, { metadataLoaded: true, metadataCached: true });
         } else {
           uncached.push(track);
         }
-      }
+      });
 
       renderCurrentView();
+
+      if (uncached.length) {
+        const available = await loadTagReader();
+        if (!available) throw new Error("Metadata library could not load.");
+      }
 
       // Six parallel metadata reads instead of three.
       for (let i = 0; i < uncached.length; i += 6) {
