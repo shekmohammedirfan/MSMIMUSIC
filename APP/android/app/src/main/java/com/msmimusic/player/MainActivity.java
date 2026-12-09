@@ -374,6 +374,7 @@ public class MainActivity extends Activity {
             case MusicPlayerWidgetProvider.ACTION_NEXT: runPlayerCommand("nextTrack"); break;
             default: break;
         }
+        setIntent(new Intent(this, MainActivity.class));
     }
 
     private void installLocalLogoFallback(WebView view) {
