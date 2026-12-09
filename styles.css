@@ -3599,11 +3599,18 @@ body.expanded-player-open { overflow:hidden; }
 .offline-note{display:block;margin-top:12px}
 .msmi-loading{position:fixed;z-index:100000;inset:0;display:grid;place-items:center;background:rgba(7,5,16,.94);backdrop-filter:blur(15px);opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}
 .msmi-loading.visible{opacity:1;visibility:visible}
-.msmi-loading-content{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px;min-width:220px;min-height:220px}
-.msmi-loading-content img{position:absolute;width:76px;height:76px;object-fit:contain;filter:drop-shadow(0 0 22px #a76aff99);animation:msmiLogoPulse 1.5s ease-in-out infinite}
-.msmi-loading-ring{width:112px;height:112px;border:3px solid #a76aff20;border-top-color:#c08aff;border-right-color:#ec7bdc;border-radius:50%;animation:msmiSpin .85s linear infinite}
-.msmi-loading-content strong{margin-top:3px;color:#fff;font:900 13px Outfit,sans-serif;letter-spacing:2px}
-.msmi-loading-content span{max-width:260px;color:#b9a9ce;font-size:10px;text-align:center}
+.msmi-loading-content{position:absolute;inset:0;width:100%;height:100%;display:block;min-width:0;min-height:0}
+.msmi-loading-mark{position:absolute;left:50%;top:50%;width:124px;height:124px;display:grid;place-items:center;transform:translate(-50%,-50%)}
+.msmi-loading-mark img{position:relative;z-index:2;display:block;width:78px;height:78px;max-width:none;max-height:none;object-fit:contain;left:auto;top:auto;transform:none;filter:drop-shadow(0 0 22px #a76aff99);animation:msmiLogoPulse 1.5s ease-in-out infinite}
+.msmi-loading-ring{position:absolute;inset:0;width:124px;height:124px;border:3px solid #a76aff20;border-top-color:#c08aff;border-right-color:#ec7bdc;border-radius:50%;animation:msmiSpin .85s linear infinite}
+.msmi-loading-content strong{position:absolute;left:50%;top:calc(50% + 82px);transform:translateX(-50%);margin:0;color:#fff;font:900 13px Outfit,sans-serif;letter-spacing:2px;white-space:nowrap}
+.msmi-loading-content span{position:absolute;left:50%;top:calc(50% + 108px);transform:translateX(-50%);width:min(280px,calc(100% - 32px));max-width:none;color:#b9a9ce;font-size:10px;text-align:center;white-space:normal}
 @keyframes msmiSpin{to{transform:rotate(360deg)}}
 @keyframes msmiLogoPulse{50%{transform:scale(1.09);filter:drop-shadow(0 0 32px #bd82ff)}}
 @media(max-width:760px){.offline-toolbar{display:grid;grid-template-columns:1fr 1fr}.offline-action.primary{grid-column:1/-1}.track-row{grid-template-columns:25px minmax(0,1fr) 35px 26px 22px}.track-row .format-tag,.track-row .quality{display:none}}
+
+/* Exact viewport centering for the MSMI loader mark */
+.msmi-loading{place-items:stretch!important}
+.msmi-loading-mark{margin:0!important}
+.msmi-loading-mark img{margin:0!important}
+@media(max-height:430px){.msmi-loading-mark{width:94px;height:94px}.msmi-loading-ring{width:94px;height:94px}.msmi-loading-mark img{width:60px;height:60px}.msmi-loading-content strong{top:calc(50% + 65px)}.msmi-loading-content span{top:calc(50% + 88px)}}
