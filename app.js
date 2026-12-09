@@ -2277,13 +2277,20 @@
     if (!container) return;
 
     if (!selected.length) {
+      const recentlyAdded = getRecentlyAddedTracks(24);
       container.innerHTML = `
+        <div class="msmi-playlist-grid">
+          <button class="msmi-playlist-card msmi-smart-playlist-card" data-open-smart-playlist="recently-added" type="button">
+            <div class="playlist-art recently-added-art">♫</div>
+            <strong>Recently Added</strong>
+            <span>New songs in your library</span>
+            <small>SMART PLAYLIST · ${recentlyAdded.length} SONGS</small>
+          </button>
+        </div>
         <div class="empty-state">
           <h3>No playlists yet</h3>
           <p>Create a playlist and share your music with everyone.</p>
-          <button class="primary-button" id="create-playlist-button">
-            CREATE PLAYLIST
-          </button>
+          <button class="primary-button" id="create-playlist-button">CREATE PLAYLIST</button>
         </div>
       `;
       setText("#track-count", "0");
