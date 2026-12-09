@@ -1,4 +1,4 @@
-const CACHE_NAME = "msmimusic-app-v8";
+const CACHE_NAME = "msmimusic-app-v9";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -7,7 +7,8 @@ const CORE_ASSETS = [
   "/auth.js",
   "/app.js",
   "/app-download.js",
-  "/msmi-logo.svg"
+  "/msmi-logo.svg",
+  "/music-library.json"
 ];
 const EXTERNAL_ASSETS = [
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"

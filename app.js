@@ -606,21 +606,55 @@
       let files = [];
       let treeError = null;
 
-      // Use the small static catalog for fast startup. Manual Refresh queries
-      // GitHub live so newly uploaded songs can still be discovered.
+      // Reuse the tiny local catalog immediately on repeat visits. The website
+      // can paint the song list without waiting for GitHub's recursive tree API.
+      // Manual Refresh still checks GitHub live for newly uploaded songs.
       const useBundledCatalog = owner === "shekmohammedirfan" && repo === "MSMIMUSIC" && branch === "main" && prefix === "MSMI_SONG/";
+      const catalogCacheKey = `msmi-catalog-v1:${owner}/${repo}/${branch}/${folder}`;
+      let catalogLoadedFromCache = false;
       if (!forceRemote && useBundledCatalog) {
         try {
-          const manifestResponse = await fetch("music-library.json", { cache: "force-cache" });
-          if (manifestResponse.ok) {
-            const manifestData = await manifestResponse.json();
-            files = (manifestData.songs || []).filter(item => {
-              if (!item.path || !item.path.startsWith(prefix)) return false;
-              return extensions.includes(item.path.split(".").pop().toLowerCase());
-            });
+          const cachedCatalog = JSON.parse(localStorage.getItem(catalogCacheKey) || "null");
+          if (Array.isArray(cachedCatalog?.songs) && cachedCatalog.songs.length) {
+            files = cachedCatalog.songs.filter(item =>
+              item.path && item.path.startsWith(prefix) &&
+              extensions.includes(item.path.split(".").pop().toLowerCase())
+            );
+            catalogLoadedFromCache = files.length > 0;
           }
         } catch (error) {
-          console.warn("Fast music catalog unavailable; checking GitHub.", error);
+          console.warn("Cached music catalog could not be read:", error);
+        }
+
+        if (!catalogLoadedFromCache) {
+          const inlineCatalog = document.getElementById("msmi-inline-catalog");
+          if (inlineCatalog?.textContent) {
+            try {
+              const manifestData = JSON.parse(inlineCatalog.textContent);
+              files = (manifestData.songs || []).filter(item => {
+                if (!item.path || !item.path.startsWith(prefix)) return false;
+                return extensions.includes(item.path.split(".").pop().toLowerCase());
+              });
+              catalogLoadedFromCache = files.length > 0;
+            } catch (error) {
+              console.warn("Inline music catalog could not be read:", error);
+            }
+          }
+        }
+
+        if (!catalogLoadedFromCache) {
+          try {
+            const manifestResponse = await fetch("music-library.json", { cache: "force-cache" });
+            if (manifestResponse.ok) {
+              const manifestData = await manifestResponse.json();
+              files = (manifestData.songs || []).filter(item => {
+                if (!item.path || !item.path.startsWith(prefix)) return false;
+                return extensions.includes(item.path.split(".").pop().toLowerCase());
+              });
+            }
+          } catch (error) {
+            console.warn("Fast music catalog unavailable; checking GitHub.", error);
+          }
         }
       }
 
@@ -649,6 +683,20 @@
           if (!item.path || !item.path.startsWith(prefix)) return false;
           return extensions.includes(item.path.split(".").pop().toLowerCase());
         });
+      }
+
+      if (useBundledCatalog && files.length) {
+        try {
+          localStorage.setItem(catalogCacheKey, JSON.stringify({
+            songs: files.map(file => ({
+              path: file.path,
+              size: Number(file.size || 0),
+              sha: file.sha || ""
+            }))
+          }));
+        } catch (error) {
+          console.warn("Could not cache the music catalog:", error);
+        }
       }
 
       if (!files.length) throw new Error("No playable songs were found in the MSMI_SONG folder.");
@@ -704,7 +752,7 @@
       if (uncached.length) {
         const available = await loadTagReader();
         if (available && !skipMetadataScan) {
-          const batchSize = 8;
+          const batchSize = 12;
           for (let i = 0; i < uncached.length; i += batchSize) {
             if (skipMetadataScan) break;
             const batch = uncached.slice(i, i + batchSize);
@@ -1011,14 +1059,51 @@
      TRACK LIST AND SONG OPTIONS
   ======================================================== */
 
+  function formatDownloadSpeed(bytesPerSecond) {
+    const speed = Math.max(0, Number(bytesPerSecond) || 0);
+    if (speed >= 1024 * 1024) return `${(speed / (1024 * 1024)).toFixed(1)} MB/s`;
+    if (speed >= 1024) return `${(speed / 1024).toFixed(0)} KB/s`;
+    return speed > 0 ? `${Math.round(speed)} B/s` : "Starting";
+  }
+
+  function updateAlbumDownloadBadge(track) {
+    if (currentView !== "albums" || !track?.path) return;
+    const albums = getAlbums();
+    const albumIndex = albums.findIndex(album =>
+      album.tracks.some(item => item.path === track.path)
+    );
+    if (albumIndex < 0) return;
+
+    const album = albums[albumIndex];
+    const card = document.querySelector(`[data-album-index="${albumIndex}"]`);
+    const badge = card?.querySelector(".album-offline-status");
+    if (!badge) return;
+
+    const saved = album.tracks.filter(item => offlineDownloadedPaths.has(item.path)).length;
+    const active = album.tracks.filter(item => downloadingTracks.has(item.path)).length;
+    const speed = album.tracks.reduce((sum, item) =>
+      sum + (downloadProgress.get(item.path)?.speedBps || 0), 0);
+
+    badge.textContent = active
+      ? `DOWNLOADING ${saved + active}/${album.tracks.length} · ${speed > 0 ? formatDownloadSpeed(speed) : "STARTING"}`
+      : saved === album.tracks.length
+        ? `✓ OFFLINE READY · ${saved}/${album.tracks.length}`
+        : `OFFLINE ${saved}/${album.tracks.length}`;
+    badge.classList.toggle("is-downloading", active > 0);
+    badge.classList.toggle("is-offline", saved === album.tracks.length && offlineStatusReady);
+  }
+
   function offlineStatusMarkup(track) {
     const path = track?.path || "";
     if (downloadingTracks.has(path)) {
       const progress = downloadProgress.get(path);
       const percent = progress?.total > 0
-        ? ` ${Math.min(100, Math.floor((progress.loaded / progress.total) * 100))}%`
+        ? `${Math.min(100, Math.floor((progress.loaded / progress.total) * 100))}%`
         : "";
-      return `<span class="offline-track-status is-downloading" title="Download in progress">↓ SAVING${percent}</span>`;
+      const speed = progress?.speedBps > 0
+        ? formatDownloadSpeed(progress.speedBps)
+        : "Starting";
+      return `<span class="offline-track-status is-downloading" title="Actual download speed for this song">${speed} · ${percent || "…"} </span>`;
     }
     if (offlineDownloadedPaths.has(path)) return '<span class="offline-track-status is-offline" title="Saved on this device">✓ OFFLINE</span>';
     if (!offlineStatusReady) return '<span class="offline-track-status is-checking" title="Checking device storage">CHECKING</span>';
@@ -1274,21 +1359,33 @@
     renderCurrentView();
 
     const refreshProgress = () => {
-      if (Date.now() - lastProgressAt < 300) return;
+      if (Date.now() - lastProgressAt < 250) return;
       lastProgressAt = Date.now();
 
       let activeBytes = 0;
+      let aggregateSpeed = 0;
       downloadProgress.forEach(progress => {
         activeBytes += Math.max(0, Number(progress.loaded) || 0);
+        aggregateSpeed += Math.max(0, Number(progress.speedBps) || 0);
       });
 
       const percent = totalBytes > 0
         ? Math.min(100, Math.floor(((completedBytes + activeBytes) / totalBytes) * 100))
         : null;
       const percentText = percent === null ? "" : ` · ${percent}%`;
+      const speedText = aggregateSpeed > 0
+        ? ` · TOTAL ${formatDownloadSpeed(aggregateSpeed)}`
+        : "";
+      const remainingBytes = totalBytes > 0
+        ? Math.max(0, totalBytes - completedBytes - activeBytes)
+        : 0;
+      const etaSeconds = aggregateSpeed > 0 && remainingBytes > 0
+        ? Math.ceil(remainingBytes / aggregateSpeed)
+        : 0;
+      const etaText = etaSeconds > 0 ? ` · ETA ${formatTime(etaSeconds)}` : "";
       setText(
         "#connection-status",
-        `DOWNLOADING ${completed + skipped}/${list.length}${percentText} · ${downloadProgress.size}/${concurrency} ACTIVE`
+        `DOWNLOADING ${completed + skipped}/${list.length}${percentText}${speedText}${etaText} · ${downloadProgress.size}/${concurrency} ACTIVE`
       );
     };
 
@@ -1302,30 +1399,54 @@
         downloadProgress.set(track.path, {
           loaded: 0,
           total: Number(track.size) || 0,
-          lastBadgeUpdate: 0
+          speedBps: 0,
+          lastLoaded: 0,
+          lastAt: 0,
+          lastBadgeUpdate: 0,
+          lastAlbumBadgeUpdate: 0
         });
 
         try {
           const blob = await downloadOfflineBlob(track, (loaded, total) => {
             const progress = downloadProgress.get(track.path);
             if (!progress) return;
+            const now = performance.now();
+            if (progress.lastAt > 0 && now > progress.lastAt && loaded >= progress.lastLoaded) {
+              const deltaBytes = loaded - progress.lastLoaded;
+              const elapsedSeconds = (now - progress.lastAt) / 1000;
+              if (elapsedSeconds > 0 && deltaBytes > 0) {
+                const instantSpeed = deltaBytes / elapsedSeconds;
+                progress.speedBps = progress.speedBps > 0
+                  ? progress.speedBps * 0.65 + instantSpeed * 0.35
+                  : instantSpeed;
+              }
+            }
             progress.loaded = loaded;
             progress.total = total || progress.total;
+            progress.lastLoaded = loaded;
+            progress.lastAt = now;
             refreshProgress();
 
-            const now = Date.now();
-            if (now - progress.lastBadgeUpdate >= 450) {
-              progress.lastBadgeUpdate = now;
+            const wallNow = Date.now();
+            if (wallNow - progress.lastBadgeUpdate >= 350) {
+              progress.lastBadgeUpdate = wallNow;
               const index = tracks.indexOf(track);
               const badge = index >= 0
                 ? document.querySelector(`[data-row="${index}"] .offline-track-status`)
                 : null;
               if (badge) {
                 const percent = progress.total > 0
-                  ? ` ${Math.min(100, Math.floor((loaded / progress.total) * 100))}%`
-                  : "";
-                badge.textContent = `↓ SAVING${percent}`;
+                  ? `${Math.min(100, Math.floor((loaded / progress.total) * 100))}%`
+                  : "…";
+                const speed = progress.speedBps > 0
+                  ? formatDownloadSpeed(progress.speedBps)
+                  : "Starting";
+                badge.textContent = `${speed} · ${percent}`;
               }
+            }
+            if (currentView === "albums" && wallNow - progress.lastAlbumBadgeUpdate >= 700) {
+              progress.lastAlbumBadgeUpdate = wallNow;
+              updateAlbumDownloadBadge(track);
             }
           });
 
@@ -1553,21 +1674,23 @@
     highlightCurrentTrack();
 
     let offlineURL = null;
-    if (IS_ANDROID_APP && navigator.onLine) {
-      // Online playback should start immediately from the streaming URL.
-      // Use an already-opened local blob only when it is already in memory.
+    if (navigator.onLine) {
+      // Never wait for IndexedDB on an online Play tap. Stream immediately;
+      // use an offline blob only when it is already open in memory.
       offlineURL = offlineObjectURLs.get(track.path) || null;
     } else {
       offlineURL = await getOfflineURL(track).catch(() => null);
     }
 
-    if (IS_ANDROID_APP && !navigator.onLine && !offlineURL) {
+    if (!navigator.onLine && !offlineURL) {
       toast("This song is not downloaded. Connect to the internet or download it for offline playback.");
       return;
     }
 
     const playbackURL = offlineURL || track.url;
-    audio.preload = "none";
+    // Start buffering the chosen song as soon as its source is assigned.
+    // Actual playback start still depends on the connection and CDN latency.
+    audio.preload = "auto";
     audio.setAttribute("playsinline", "");
     if (IS_ANDROID_APP) audio.removeAttribute("crossorigin");
 
@@ -2617,10 +2740,12 @@
         ${albums.map((album, i) => {
           const offlineCount = album.tracks.filter(track => offlineDownloadedPaths.has(track.path)).length;
           const downloadingCount = album.tracks.filter(track => downloadingTracks.has(track.path)).length;
+          const albumSpeed = album.tracks.reduce((sum, track) =>
+            sum + (downloadProgress.get(track.path)?.speedBps || 0), 0);
           let offlineLabel = !offlineStatusReady
             ? "CHECKING DEVICE"
             : downloadingCount
-              ? `DOWNLOADING ${offlineCount + downloadingCount}/${album.tracks.length}`
+              ? `DOWNLOADING ${offlineCount + downloadingCount}/${album.tracks.length} · ${albumSpeed > 0 ? formatDownloadSpeed(albumSpeed) : "STARTING"}`
               : offlineCount === album.tracks.length
                 ? `✓ OFFLINE READY · ${offlineCount}/${album.tracks.length}`
                 : `OFFLINE ${offlineCount}/${album.tracks.length}`;
@@ -3324,6 +3449,8 @@
       if (!document.hidden) verifyAccountAccess();
     });
 
+    // Keep idle browsing light; the selected track switches to auto preload.
+    audio.preload = "metadata";
     audio.volume = Number($("#volume")?.value ?? 0.8);
 
     refreshOfflineStatus().then(() => {

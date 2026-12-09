@@ -3640,3 +3640,33 @@ body.expanded-player-open { overflow:hidden; }
   .track-row .format-tag,.track-row .quality,.track-row .track-duration { display:none; }
   .offline-track-status { min-width:72px; font-size:6px; padding:0 5px; }
 }
+
+/* MSMI MUSIC download telemetry: keep the live per-song rate readable. */
+.track-header,.track-row {
+  grid-template-columns:32px minmax(160px,1fr) 52px 64px 34px 38px 28px 120px;
+}
+.offline-track-status {
+  min-width:112px;
+  max-width:112px;
+  overflow:hidden;
+  text-overflow:clip;
+  font-size:6.4px;
+  letter-spacing:0;
+  font-variant-numeric:tabular-nums;
+}
+.offline-track-status.is-downloading {
+  color:#ffe0a7;
+  border-color:#d99b306b;
+  background:linear-gradient(90deg,#d99b3028,#d99b3010);
+  box-shadow:0 0 12px #d99b3012;
+}
+@media(max-width:1050px) and (min-width:801px) {
+  .track-header { grid-template-columns:28px minmax(120px,1fr) 45px 55px 28px 34px 26px 116px; }
+  .track-row { grid-template-columns:28px minmax(120px,1fr) 45px 55px 28px 34px 26px 116px; gap:6px; }
+  .offline-track-status { min-width:108px; max-width:108px; }
+}
+@media(max-width:800px) {
+  .track-header { grid-template-columns:24px minmax(0,1fr) 26px 104px; gap:6px; }
+  .track-row { grid-template-columns:24px minmax(0,1fr) 26px 26px 108px; }
+  .offline-track-status { min-width:104px; max-width:104px; font-size:6px; }
+}
