@@ -44,6 +44,8 @@
   let albumLayout = "grid";
   let currentPlaylist = null;
   let activeQueue = null;
+  let activeQueueSource = null;
+  let queuePointerStart = null;
   let currentAlbum = null;
   let currentArtist = null;
   let shuffle = false;
@@ -76,6 +78,7 @@
   const OFFLINE_STORE = "audio";
   let offlineDBPromise = null;
   let pendingResumeTime = 0;
+  let lastAndroidMediaSyncAt = 0;
 
   const $ = (selector) => document.querySelector(selector);
 
@@ -1794,28 +1797,19 @@
   function songOptions(index) {
     const track = tracks[index];
     if (!track) return;
-
     showModal(`
       <div class="eyebrow">SONG OPTIONS</div>
       <h2>${escapeHTML(track.name)}</h2>
       <p>${escapeHTML(track.artist)} · ${escapeHTML(track.album)}</p>
-
-      <button class="msmi-action" data-add-song="${index}">
-        ＋ Add to a playlist
-      </button>
-
-      <button class="msmi-action" data-create-from-song="${index}">
-        ✚ Create playlist with this song
-      </button>
-
+      <button class="msmi-action" data-play-next="${index}">⏭ Play next</button>
+      <button class="msmi-action" data-add-queue="${index}">＋ Add to play queue</button>
+      <button class="msmi-action" data-open-song-source="${index}">▣ Open corresponding album / playlist</button>
+      <button class="msmi-action" data-add-song="${index}">＋ Add to a playlist</button>
+      <button class="msmi-action" data-create-from-song="${index}">✚ Create playlist with this song</button>
       ${isAdmin ? `
-        <button class="msmi-action" data-admin-create="${index}">
-          ★ Add to an official admin playlist
-        </button>
+        <button class="msmi-action" data-admin-create="${index}">★ Add to an official admin playlist</button>
       ` : `
-        <button class="msmi-action" data-request-song="${index}">
-          ✉ Request this song / ask admin
-        </button>
+        <button class="msmi-action" data-request-song="${index}">✉ Request this song / ask admin</button>
       `}
     `);
   }
@@ -2011,9 +2005,102 @@
   }
 
   function queueIndexes() {
-    return Array.isArray(activeQueue) && activeQueue.length
-      ? activeQueue
-      : tracks.map((_, index) => index);
+    return Array.isArray(activeQueue) ? activeQueue : tracks.map((_, index) => index);
+  }
+
+  function setPlaybackQueue(indexes, source = null) {
+    const valid = [], seen = new Set();
+    (indexes || []).forEach(value => {
+      const index = Number(value);
+      if (Number.isInteger(index) && index >= 0 && index < tracks.length && !seen.has(index)) {
+        seen.add(index); valid.push(index);
+      }
+    });
+    activeQueue = valid;
+    activeQueueSource = source;
+  }
+
+  function prepareQueueForTrack(index) {
+    if (currentView === "album-detail" && currentAlbum) {
+      setPlaybackQueue(currentAlbum.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
+        { type: "album", name: currentAlbum.name, artist: currentAlbum.artist });
+      return;
+    }
+    if (currentView === "artist-detail" && currentArtist) {
+      setPlaybackQueue(currentArtist.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
+        { type: "artist", name: currentArtist.name });
+      return;
+    }
+    if (currentView === "favorites") {
+      setPlaybackQueue(tracks.map((track, i) => favorites.has(track.id) ? i : -1).filter(i => i >= 0),
+        { type: "favorites", name: "Favorites" });
+      return;
+    }
+    if ((currentView === "playlists" || currentView === "community") &&
+        Array.isArray(activeQueue) && activeQueue.includes(index)) return;
+    setPlaybackQueue(tracks.map((_, i) => i), { type: "library", name: "All Music" });
+  }
+
+  function addTrackToQueue(index, playNext = false) {
+    if (!Number.isInteger(index) || index < 0 || index >= tracks.length) return;
+    if (index === currentIndex) { toast("This song is already playing."); return; }
+    const queue = queueIndexes().slice();
+    const existing = queue.indexOf(index);
+    if (existing >= 0) queue.splice(existing, 1);
+    const currentPosition = queue.indexOf(currentIndex);
+    queue.splice(playNext ? (currentPosition >= 0 ? currentPosition + 1 : 0) : queue.length, 0, index);
+    activeQueue = queue;
+    if (!activeQueueSource) activeQueueSource = { type: "library", name: "Play queue" };
+    renderExpandedQueue();
+    toast(playNext ? "Added as the next song." : "Added to play queue.");
+  }
+
+  function moveQueuePosition(from, to) {
+    const queue = queueIndexes().slice();
+    if (from < 0 || to < 0 || from >= queue.length || to >= queue.length || from === to) return;
+    const moved = queue.splice(from, 1)[0];
+    queue.splice(to, 0, moved);
+    activeQueue = queue;
+    renderExpandedQueue();
+  }
+
+  function removeQueuedTrack(index) {
+    if (index === currentIndex) { toast("The currently playing song stays in the queue."); return; }
+    activeQueue = queueIndexes().filter(item => item !== index);
+    renderExpandedQueue();
+    toast("Song removed from the queue.");
+  }
+
+  async function openSongSource(index) {
+    const track = tracks[index];
+    if (!track) return;
+    const source = activeQueueSource;
+    if (source && activeQueue?.includes(index)) {
+      if (source.type === "playlist" && source.id) { await openPlaylist(source.id); return; }
+      if (source.type === "recently-added") { openRecentlyAddedPlaylist(); return; }
+      if (source.type === "album") {
+        const album = getAlbums().find(item => item.name === source.name && item.artist === source.artist);
+        if (album) {
+          currentAlbum = album; currentView = "album-detail";
+          setText("#view-title", album.name); renderTracks(album.tracks); return;
+        }
+      }
+      if (source.type === "artist") {
+        const artist = getArtists().find(item => item.name === source.name);
+        if (artist) {
+          currentArtist = artist; currentView = "artist-detail";
+          setText("#view-title", artist.name); renderTracks(artist.tracks); return;
+        }
+      }
+    }
+    const album = getAlbums().find(item => item.name === (track.album || "Unknown Album") &&
+      item.artist === (track.artist || "Unknown Artist"));
+    if (album) {
+      currentAlbum = album; currentView = "album-detail";
+      setPlaybackQueue(album.tracks.map(item => tracks.indexOf(item)).filter(i => i >= 0),
+        { type: "album", name: album.name, artist: album.artist });
+      setText("#view-title", album.name); renderTracks(album.tracks);
+    } else toast("No matching album or playlist was found for this song.");
   }
 
   function nextTrack() {
@@ -2078,20 +2165,25 @@
   }
 
   function renderExpandedQueue() {
-    const list = $("#expanded-queue-list");
-    if (!list) return;
+    const player = $("#expanded-player"), list = $("#expanded-queue-list");
+    if (!list || player?.classList.contains("hidden")) return;
     const queue = queueIndexes();
     setText("#expanded-queue-count", `${queue.length} songs`);
     list.innerHTML = queue.map((index, position) => {
       const track = tracks[index];
       if (!track) return "";
       return `
-        <button class="queue-track ${index === currentIndex ? "active" : ""}" data-queue-index="${index}">
-          <span class="queue-number">${String(position + 1).padStart(2,"0")}</span>
-          ${cover(track, "queue-cover")}
-          <span class="queue-track-copy"><strong>${escapeHTML(track.name)}</strong><small>${escapeHTML(track.artist)}</small></span>
-          <span class="queue-playing">${index === currentIndex ? "♫" : ""}</span>
-        </button>
+        <div class="queue-item" data-queue-item data-queue-position="${position}" draggable="true">
+          <span class="queue-drag-handle" aria-label="Drag to reorder" title="Drag to reorder">⠿</span>
+          <button class="queue-track ${index === currentIndex ? "active" : ""}" data-queue-index="${index}">
+            <span class="queue-number">${String(position + 1).padStart(2,"0")}</span>
+            ${cover(track, "queue-cover")}
+            <span class="queue-track-copy"><strong>${escapeHTML(track.name)}</strong><small>${escapeHTML(track.artist)}</small></span>
+            <span class="queue-playing">${index === currentIndex ? "♫" : ""}</span>
+          </button>
+          <button class="queue-item-more" data-song-menu="${index}" aria-label="More options">•••</button>
+          <button class="queue-item-remove" data-queue-remove="${index}" aria-label="Remove from queue">×</button>
+        </div>
       `;
     }).join("") || '<p class="queue-empty">Your queue is empty.</p>';
   }
@@ -2324,7 +2416,9 @@
     const container = $("#track-list");
     if (!container) return;
     const recent = getRecentlyAddedTracks(24);
-    activeQueue = recent.map(track => tracks.indexOf(track)).filter(index => index >= 0);
+    const recentAlbums = getAlbums();
+    setPlaybackQueue(recent.map(track => tracks.indexOf(track)).filter(index => index >= 0),
+      { type: "recently-added", name: "Recently Added" });
     currentPlaylist = null;
     container.classList.remove("discover-list-view");
     container.innerHTML = `
@@ -2339,7 +2433,7 @@
           <div class="playlist-detail-actions"><button class="primary-button" data-play-recently-added>▶ PLAY ALL</button></div>
         </div>
       </div>
-      <div class="discover-track-grid recently-added-track-grid">${recent.map(track => recentlyAddedTrackCard(track)).join("")}</div>
+      <div class="discover-track-grid recently-added-track-grid">${recent.map(track => recentlyAddedTrackCard(track, recentAlbums)).join("")}</div>
       ${recent.length ? "" : '<p class="recently-added-empty">New uploads and songs detected during library refresh will appear here.</p>'}
     `;
     setText("#track-count", String(recent.length));
@@ -2361,9 +2455,9 @@
     }
 
     currentPlaylist = playlist;
-    activeQueue = (data || []).map(song =>
+    setPlaybackQueue((data || []).map(song =>
       tracks.findIndex(track => track.path === song.song_path)
-    ).filter(index => index >= 0);
+    ).filter(index => index >= 0), { type: "playlist", id: playlist.id, name: playlist.name });
 
     const container = $("#track-list");
 
@@ -3264,12 +3358,12 @@
       </button>`;
   }
 
-  function recentlyAddedTrackCard(track) {
-    const albumIndex = getAlbums().findIndex(album =>
+  function recentlyAddedTrackCard(track, albumList = getAlbums()) {
+    const albumIndex = albumList.findIndex(album =>
       album.name === (track.album || "Unknown Album") &&
       album.artist === (track.artist || "Unknown Artist")
     );
-    const album = albumIndex >= 0 ? getAlbums()[albumIndex] : null;
+    const album = albumIndex >= 0 ? albumList[albumIndex] : null;
     const songIndex = tracks.indexOf(track);
     return `<button class="discover-track-card recently-added-song-card" data-open-song-album="${albumIndex}" data-fallback-play="${songIndex}" type="button">
       <span class="discover-track-art">${track.art ? `<img src="${track.art}" alt="" loading="lazy" decoding="async">` : "♫"}<i>↗</i></span>
@@ -3282,7 +3376,8 @@
     if (!container) return;
     const recent = loadRecentTracks();
     const recentlyAdded = getRecentlyAddedTracks(24);
-    const albums = getAlbums().filter(album => album.tracks.length > 1).slice(0, 10);
+    const allAlbums = getAlbums();
+    const albums = allAlbums.filter(album => album.tracks.length > 1).slice(0, 10);
     const picks = [...tracks].sort((a,b) => (a.name || "").localeCompare(b.name || "")).slice(0, 8);
     const genres = new Map();
     tracks.forEach(track => {
@@ -3292,7 +3387,7 @@
       genres.get(genre).push(track);
     });
     const genreGroups = [...genres.entries()].sort((a,b) => b[1].length-a[1].length).slice(0,4);
-    const albumIndex = album => getAlbums().findIndex(item => item.name === album.name && item.artist === album.artist);
+    const albumIndex = album => allAlbums.findIndex(item => item.name === album.name && item.artist === album.artist);
     container.classList.toggle("discover-list-view", discoverLayout === "list");
     container.innerHTML = `
       <div class="discover-view-toolbar">
@@ -3303,7 +3398,7 @@
         </div>
       </div>
       <div class="discover-welcome"><span class="eyebrow">YOUR PERSONAL SOUNDTRACK</span><h2>Good music. Great moments.</h2><p>Fresh picks, your recent listening and albums from the MSMI MUSIC library.</p></div>
-      <section class="discover-section recently-added-section"><div class="discover-section-heading"><div><span class="eyebrow">NEW IN YOUR LIBRARY</span><h2>Recently Added</h2></div><span>${recentlyAdded.length} songs</span></div>${recentlyAdded.length ? `<div class="discover-track-grid">${recentlyAdded.slice(0,8).map(track => recentlyAddedTrackCard(track)).join("")}</div>` : `<p class="recently-added-empty">New songs added to your library will appear here automatically.</p>`}<button class="discover-see-all" data-open-smart-playlist="recently-added">Open Recently Added playlist →</button></section>
+      <section class="discover-section recently-added-section"><div class="discover-section-heading"><div><span class="eyebrow">NEW IN YOUR LIBRARY</span><h2>Recently Added</h2></div><span>${recentlyAdded.length} songs</span></div>${recentlyAdded.length ? `<div class="discover-track-grid">${recentlyAdded.slice(0,8).map(track => recentlyAddedTrackCard(track, allAlbums)).join("")}</div>` : `<p class="recently-added-empty">New songs added to your library will appear here automatically.</p>`}<button class="discover-see-all" data-open-smart-playlist="recently-added">Open Recently Added playlist →</button></section>
       ${recent.length ? `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Recently played</h2></div><span>${recent.length} tracks</span></div><div class="discover-track-grid">${recent.slice(0,8).map(track => discoverTrackCard(track,"RECENT")).join("")}</div></section>` : ""}
       <section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">MADE FOR YOUR LIBRARY</span><h2>Quick picks</h2></div><span>Tap to play</span></div><div class="discover-track-grid">${picks.map(track => discoverTrackCard(track)).join("")}</div></section>
       ${albums.length ? `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">EXPLORE YOUR COLLECTION</span><h2>Albums for you</h2></div><button class="discover-see-all" data-discover-view="albums">See all</button></div><div class="discover-album-grid">${albums.map(album => { const idx=albumIndex(album); return `<button class="discover-album-card" data-album-index="${idx}" type="button"><span class="discover-album-art">${album.art ? `<img src="${album.art}" alt="" loading="lazy" decoding="async">` : "♫"}</span><strong>${escapeHTML(album.name)}</strong><small>${escapeHTML(album.artist)} · ${album.tracks.length} songs</small></button>`; }).join("")}</div></section>` : ""}
@@ -3360,7 +3455,6 @@
   function changeView(view) {
     currentView = view;
     $("#library-section")?.classList.toggle("all-music-view", view === "all-music");
-    if (view !== "playlists" && view !== "community") activeQueue = null;
     currentAlbum = null;
     currentArtist = null;
     currentPlaylist = null;
@@ -3569,9 +3663,9 @@
         if (index >= 0) {
           if (currentPlaylist) {
             const songs = window.MSMI_CURRENT_PLAYLIST_SONGS || [];
-            activeQueue = songs.map(song =>
+            setPlaybackQueue(songs.map(song =>
               tracks.findIndex(track => track.path === song.song_path)
-            ).filter(i => i >= 0);
+            ).filter(i => i >= 0), { type: "playlist", id: currentPlaylist.id, name: currentPlaylist.name });
           }
           await playTrack(index);
         } else {
@@ -3582,7 +3676,9 @@
 
       const play = target.closest("[data-play]");
       if (play) {
-        await playTrack(Number(play.dataset.play));
+        const index = Number(play.dataset.play);
+        prepareQueueForTrack(index);
+        await playTrack(index);
         return;
       }
 
@@ -3593,14 +3689,21 @@
       }
 
       const menu = target.closest("[data-song-menu]");
-      if (menu) {
-        songOptions(Number(menu.dataset.songMenu));
-        return;
-      }
+      if (menu) { songOptions(Number(menu.dataset.songMenu)); return; }
+      const playNext = target.closest("[data-play-next]");
+      if (playNext) { const index = Number(playNext.dataset.playNext); closeModal(); addTrackToQueue(index, true); return; }
+      const addQueue = target.closest("[data-add-queue]");
+      if (addQueue) { const index = Number(addQueue.dataset.addQueue); closeModal(); addTrackToQueue(index, false); return; }
+      const openSongCollection = target.closest("[data-open-song-source]");
+      if (openSongCollection) { const index = Number(openSongCollection.dataset.openSongSource); closeModal(); await openSongSource(index); return; }
+      const removeQueue = target.closest("[data-queue-remove]");
+      if (removeQueue) { removeQueuedTrack(Number(removeQueue.dataset.queueRemove)); return; }
 
       const trackRow = target.closest(".track-row");
       if (trackRow && !target.closest("button, a, input")) {
-        await playTrack(Number(trackRow.dataset.row));
+        const index = Number(trackRow.dataset.row);
+        prepareQueueForTrack(index);
+        await playTrack(index);
         return;
       }
 
@@ -3686,6 +3789,8 @@
         if (Number.isInteger(albumIndex) && albumIndex >= 0 && albums[albumIndex]) {
           currentAlbum = albums[albumIndex];
           currentView = "album-detail";
+          setPlaybackQueue(currentAlbum.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
+            { type: "album", name: currentAlbum.name, artist: currentAlbum.artist });
           setText("#view-title", currentAlbum.name);
           renderTracks(currentAlbum.tracks);
         } else {
@@ -3695,12 +3800,14 @@
       }
 
       const discoverPlay = target.closest("[data-play-index]");
-      if (discoverPlay) { await playTrack(Number(discoverPlay.dataset.playIndex)); return; }
+      if (discoverPlay) { const index = Number(discoverPlay.dataset.playIndex); prepareQueueForTrack(index); await playTrack(index); return; }
 
       const albumButton = target.closest("[data-album-index]");
       if (albumButton) {
         currentAlbum = getAlbums()[Number(albumButton.dataset.albumIndex)];
         currentView = "album-detail";
+        setPlaybackQueue(currentAlbum.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
+          { type: "album", name: currentAlbum.name, artist: currentAlbum.artist });
         setText("#view-title", currentAlbum.name);
         renderTracks(currentAlbum.tracks);
         return;
@@ -3710,6 +3817,8 @@
       if (artistButton) {
         currentArtist = getArtists()[Number(artistButton.dataset.artistIndex)];
         currentView = "artist-detail";
+        setPlaybackQueue(currentArtist.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
+          { type: "artist", name: currentArtist.name });
         setText("#view-title", currentArtist.name);
         renderTracks(currentArtist.tracks);
         return;
@@ -3795,7 +3904,7 @@
         $("#expanded-repeat").textContent = repeat === 2 ? "↻¹" : "↻";
       }
       const queueSong = target.closest("[data-queue-index]");
-      if (queueSong) playTrack(Number(queueSong.dataset.queueIndex));
+      if (queueSong) { playTrack(Number(queueSong.dataset.queueIndex)); return; }
     });
 
     document.addEventListener("input", event => {
@@ -3821,6 +3930,42 @@
         await uploadAdminSong(form);
       }
     });
+
+    const queueList = $("#expanded-queue-list");
+    if (queueList) {
+      queueList.addEventListener("dragstart", event => {
+        const item = event.target.closest("[data-queue-item]");
+        if (!item) return;
+        queuePointerStart = Number(item.dataset.queuePosition);
+        item.classList.add("is-dragging");
+        if (event.dataTransfer) { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(queuePointerStart)); }
+      });
+      queueList.addEventListener("dragover", event => { if (event.target.closest("[data-queue-item]")) event.preventDefault(); });
+      queueList.addEventListener("drop", event => {
+        const item = event.target.closest("[data-queue-item]");
+        if (!item || queuePointerStart === null) return;
+        event.preventDefault(); moveQueuePosition(queuePointerStart, Number(item.dataset.queuePosition)); queuePointerStart = null;
+      });
+      queueList.addEventListener("dragend", () => {
+        queuePointerStart = null;
+        queueList.querySelectorAll(".is-dragging").forEach(item => item.classList.remove("is-dragging"));
+      });
+      queueList.addEventListener("pointerdown", event => {
+        const handle = event.target.closest(".queue-drag-handle");
+        if (!handle || event.pointerType !== "touch") return;
+        const item = handle.closest("[data-queue-item]");
+        if (!item) return;
+        queuePointerStart = Number(item.dataset.queuePosition);
+        handle.setPointerCapture?.(event.pointerId);
+      });
+      queueList.addEventListener("pointerup", event => {
+        if (queuePointerStart === null || event.pointerType !== "touch") return;
+        const from = queuePointerStart; queuePointerStart = null;
+        const targetItem = document.elementFromPoint(event.clientX, event.clientY)?.closest?.("[data-queue-item]");
+        if (targetItem) moveQueuePosition(from, Number(targetItem.dataset.queuePosition));
+      });
+      queueList.addEventListener("pointercancel", () => { queuePointerStart = null; });
+    }
 
     // Expanded player is a full-screen view of the same audio element.
     $("#expanded-progress")?.addEventListener("input", event => {
@@ -3934,7 +4079,10 @@
 
       setText("#current-time", formatTime(audio.currentTime));
       setText("#detail-current", formatTime(audio.currentTime));
-      if (IS_ANDROID_APP && Math.floor(audio.currentTime) % 3 === 0) syncAndroidMediaSession();
+      if (IS_ANDROID_APP && Date.now() - lastAndroidMediaSyncAt >= 3000) {
+        lastAndroidMediaSyncAt = Date.now();
+        syncAndroidMediaSession();
+      }
       savePlaybackState(false);
     });
 
