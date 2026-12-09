@@ -205,6 +205,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 installLocalLogoFallback(view);
                 refreshAndroidWebAssets(view);
+                handleMediaIntent(getIntent());
                 CookieManager.getInstance().flush();
             }
 
@@ -243,7 +244,6 @@ public class MainActivity extends Activity {
         });
 
         webView.setBackgroundColor(Color.rgb(9, 7, 20));
-        handleMediaIntent(getIntent());
         webView.loadUrl(HOME_URL);
     }
 
@@ -328,6 +328,7 @@ public class MainActivity extends Activity {
                         .setShowActionsInCompactView(0, 1, 2))
                 .build();
         notificationManager.notify(MEDIA_NOTIFICATION_ID, notification);
+        MusicPlayerWidgetProvider.updateAll(this, mediaTitle, mediaArtist, mediaPlaying);
     }
 
     private PendingIntent mediaActionIntent(String action, int requestCode) {
@@ -367,7 +368,10 @@ public class MainActivity extends Activity {
         switch (intent.getAction()) {
             case "com.msmimusic.player.MEDIA_PREVIOUS": runPlayerCommand("previousTrack"); break;
             case "com.msmimusic.player.MEDIA_NEXT": runPlayerCommand("nextTrack"); break;
-            case "com.msmimusic.player.MEDIA_TOGGLE": runPlayerCommand("togglePlay"); break;
+            case "com.msmimusic.player.MEDIA_TOGGLE":
+            case MusicPlayerWidgetProvider.ACTION_PLAY: runPlayerCommand("togglePlay"); break;
+            case MusicPlayerWidgetProvider.ACTION_PREVIOUS: runPlayerCommand("previousTrack"); break;
+            case MusicPlayerWidgetProvider.ACTION_NEXT: runPlayerCommand("nextTrack"); break;
             default: break;
         }
     }
