@@ -1026,6 +1026,7 @@
 
     if (nav) {
       const items = [
+        ["all-music", "♫", "All Music"],
         ["albums", "▣", "Albums"],
         ["artists", "♬", "Artists"],
         ["playlists", "▤", "My Playlists"],
@@ -3220,6 +3221,12 @@
 
   function renderCurrentView() {
     if (currentView === "all") return renderDiscover();
+    if (currentView === "all-music") {
+      let list = [...tracks];
+      if (activeFilter === "mp3") list = list.filter(t => t.format === "MP3");
+      else if (activeFilter === "lossless") list = list.filter(t => ["FLAC", "WAV"].includes(t.format));
+      return renderTracks(list);
+    }
     if (currentView === "albums") return renderAlbums();
     if (currentView === "artists") return renderArtists();
 
@@ -3258,6 +3265,7 @@
 
   function changeView(view) {
     currentView = view;
+    $("#library-section")?.classList.toggle("all-music-view", view === "all-music");
     if (view !== "playlists" && view !== "community") activeQueue = null;
     currentAlbum = null;
     currentArtist = null;
@@ -3265,6 +3273,7 @@
 
     const titles = {
       all: "Discover",
+      "all-music": "All Music",
       favorites: "Favorites",
       albums: "Albums",
       artists: "Artists",
