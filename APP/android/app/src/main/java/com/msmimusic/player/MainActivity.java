@@ -10,6 +10,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -96,6 +97,10 @@ public class MainActivity extends Activity {
 
         webView = findViewById(R.id.web_view);
         setupMediaSession();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7311);
+        }
         webView.addJavascriptInterface(new AndroidMediaBridge(), "MSMIMedia");
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         offlinePanel = findViewById(R.id.offline_panel);
