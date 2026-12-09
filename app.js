@@ -1120,6 +1120,7 @@
                 <h1 id="expanded-title">Choose a song</h1>
                 <p id="expanded-artist">Your music starts here</p>
                 <small id="expanded-album">Album information</small>
+                <button type="button" class="expanded-source-button" id="expanded-open-source">OPEN ALBUM / PLAYLIST ↗</button>
               </div>
               <div class="expanded-progress">
                 <span id="expanded-current">0:00</span>
@@ -1232,6 +1233,10 @@
     setText("#expanded-title", track.name);
     setText("#expanded-artist", track.artist || "Unknown Artist");
     setText("#expanded-album", track.album || "Unknown Album");
+    const sourceLabel = activeQueueSource && activeQueue?.includes(currentIndex)
+      ? activeQueueSource.name : (track.album || "Album");
+    const sourceButton = $("#expanded-open-source");
+    if (sourceButton) sourceButton.textContent = `OPEN ${String(sourceLabel).toUpperCase()} ↗`;
     setText("#detail-album", `ALBUM: ${track.album}`);
     setText("#detail-year", track.year ? `YEAR: ${track.year}` : "YEAR: —");
     setText("#detail-format", track.format);
@@ -1240,12 +1245,15 @@
     setText("#detail-genre",
       track.genre ? `GENRE: ${track.genre}` : "FEEL THE SOUND");
 
-    const albumGroups = getAlbums();
-    document.querySelectorAll(".album-vinyl[data-album-name]").forEach(disc => {
-      const album = albumGroups.find(item => item.name === disc.dataset.albumName);
-      const playing = !audio.paused && !!album?.tracks.some(item => item.path === track.path);
-      disc.classList.toggle("is-spinning", playing);
-    });
+    const visibleAlbumDiscs = document.querySelectorAll(".album-vinyl[data-album-name]");
+    if (visibleAlbumDiscs.length) {
+      const albumGroups = getAlbums();
+      visibleAlbumDiscs.forEach(disc => {
+        const album = albumGroups.find(item => item.name === disc.dataset.albumName);
+        const playing = !audio.paused && !!album?.tracks.some(item => item.path === track.path);
+        disc.classList.toggle("is-spinning", playing);
+      });
+    }
 
     const coverBox = $("#now-disc-cover");
     $("#now-disc")?.classList.toggle("disc-playing", !audio.paused);
@@ -3890,6 +3898,7 @@
         openExpandedPlayer();
       }
       if (target.closest("#expanded-close")) closeExpandedPlayer();
+      if (target.closest("#expanded-open-source")) { if (currentIndex >= 0) await openSongSource(currentIndex); return; }
       if (target.closest("#expanded-play")) togglePlay();
       if (target.closest("#expanded-next")) nextTrack();
       if (target.closest("#expanded-previous")) previousTrack();
