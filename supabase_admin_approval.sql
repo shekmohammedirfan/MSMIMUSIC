@@ -1,9 +1,47 @@
--- MSMI MUSIC: account management, song request messages and feedback.
--- Run this script in Supabase Dashboard > SQL Editor > New query.
--- This extends the existing project; it does not delete any current rows.
+-- MSMI MUSIC: account approvals, user management, song request notes and feedback.
+-- Run once in Supabase Dashboard > SQL Editor.
+-- This migration is self-contained and preserves existing data.
+
+create or replace function public.msmimusic_is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = auth.uid()
+      and p.role = 'admin'
+      and p.status = 'approved'
+  );
+$$;
+
+revoke all on function public.msmimusic_is_admin() from public;
+grant execute on function public.msmimusic_is_admin() to authenticated;
+
+alter table public.profiles enable row level security;
+grant select, update on public.profiles to authenticated;
+
+drop policy if exists "MSMI admins can view all profiles" on public.profiles;
+create policy "MSMI admins can view all profiles"
+on public.profiles for select to authenticated
+using (public.msmimusic_is_admin());
+
+drop policy if exists "MSMI admins can update account approvals" on public.profiles;
+create policy "MSMI admins can update account approvals"
+on public.profiles for update to authenticated
+using (public.msmimusic_is_admin())
+with check (public.msmimusic_is_admin());
 
 alter table public.music_song_requests
   add column if not exists message text not null default '';
+
+drop policy if exists "MSMI admins can read all song requests" on public.music_song_requests;
+create policy "MSMI admins can read all song requests"
+on public.music_song_requests for select to authenticated
+using (public.msmimusic_is_admin());
 
 create table if not exists public.music_feedback (
   id uuid primary key default gen_random_uuid(),
@@ -42,19 +80,7 @@ on public.music_feedback for update to authenticated
 using (public.msmimusic_is_admin())
 with check (public.msmimusic_is_admin());
 
-grant select on public.profiles to authenticated;
-drop policy if exists "MSMI admins can view all profiles" on public.profiles;
-create policy "MSMI admins can view all profiles"
-on public.profiles for select to authenticated
-using (public.msmimusic_is_admin());
-
-drop policy if exists "MSMI admins can read all song requests" on public.music_song_requests;
-create policy "MSMI admins can read all song requests"
-on public.music_song_requests for select to authenticated
-using (public.msmimusic_is_admin());
-
--- Admin-only RPC: users cannot call this to change their own status.
--- Admin accounts and the currently logged-in admin are protected.
+-- Admin-only RPC. It prevents self-blocking and protects all admin accounts.
 create or replace function public.msmimusic_set_account_status(
   p_user_id uuid,
   p_status text
