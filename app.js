@@ -2661,7 +2661,7 @@
     const container = $("#track-list");
     if (!container) return;
 
-    const allowedTabs = ["accounts", "users", "songs", "feedback", "access"];
+    const allowedTabs = ["accounts", "users", "songs", "library", "feedback", "access"];
     if (!allowedTabs.includes(currentAdminTab)) currentAdminTab = "accounts";
 
     container.innerHTML = `
@@ -2677,6 +2677,7 @@
         <button class="admin-tab ${currentAdminTab === "accounts" ? "active" : ""}" data-admin-tab="accounts">Account requests</button>
         <button class="admin-tab ${currentAdminTab === "users" ? "active" : ""}" data-admin-tab="users">Users</button>
         <button class="admin-tab ${currentAdminTab === "songs" ? "active" : ""}" data-admin-tab="songs">Song requests</button>
+        <button class="admin-tab ${currentAdminTab === "library" ? "active" : ""}" data-admin-tab="library">Music library</button>
         <button class="admin-tab ${currentAdminTab === "feedback" ? "active" : ""}" data-admin-tab="feedback">Feedback</button>
         <button class="admin-tab ${currentAdminTab === "access" ? "active" : ""}" data-admin-tab="access">Access code</button>
       </div>
@@ -2685,6 +2686,11 @@
       </div>`;
 
     const content = $("#admin-request-content");
+
+    if (currentAdminTab === "library") {
+      await renderAdminMusicLibrary(content);
+      return;
+    }
 
     if (currentAdminTab === "accounts") {
       const { data, error } = await supabase
@@ -2809,7 +2815,7 @@
         <section class="registration-code-panel">
           <div class="eyebrow">NEW MEMBER ACCESS</div>
           <h3>Common registration code</h3>
-          <p>Set one shared code that new members must enter when requesting an account. Existing members can continue to sign in normally. New accounts still need admin approval.</p>
+          <p>Set one shared code for new members. A valid code activates the account and signs the user in automatically when Supabase email confirmation is disabled.</p>
           <div class="registration-code-state ${enabled ? "enabled" : "disabled"}">
             <span class="registration-code-state-dot"></span>
             Common code is ${enabled ? "ENABLED" : "DISABLED"}
@@ -3268,13 +3274,24 @@
       const adminTab = target.closest("[data-admin-tab]");
       if (adminTab && isAdmin) {
         const tab = adminTab.dataset.adminTab;
-        currentAdminTab = ["accounts", "users", "songs", "feedback", "access"].includes(tab) ? tab : "accounts";
+        currentAdminTab = ["accounts", "users", "songs", "library", "feedback", "access"].includes(tab) ? tab : "accounts";
         await renderAdminRequests();
         return;
       }
 
       if (target.closest("[data-add-to-open-playlist]")) {
         showPlaylistSongPicker();
+        return;
+      }
+
+      if (target.closest("[data-delete-current-playlist]")) {
+        await deleteCurrentPlaylist();
+        return;
+      }
+
+      const deleteUploaded = target.closest("[data-delete-uploaded-song]");
+      if (deleteUploaded && isAdmin) {
+        await deleteUploadedSong(deleteUploaded.dataset.deleteUploadedSong);
         return;
       }
 
@@ -3516,6 +3533,9 @@
       } else if (form.id === "music-feedback-form") {
         event.preventDefault();
         await submitFeedbackForm(form);
+      } else if (form.id === "admin-song-upload-form" && isAdmin) {
+        event.preventDefault();
+        await uploadAdminSong(form);
       }
     });
 
