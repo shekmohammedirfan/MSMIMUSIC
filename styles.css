@@ -3307,3 +3307,180 @@ body.expanded-player-open { overflow:hidden; }
   .feedback-page { padding:15px; }
   .msmi-form textarea { min-height:105px; }
 }
+
+
+/* =========================================================
+   MSMIMUSIC BRAND CACHE + APP DOWNLOAD
+========================================================= */
+.brand-icon,
+.mobile-brand-icon {
+  object-fit:contain;
+  background:transparent !important;
+  box-shadow:0 0 24px rgba(158,92,255,.24);
+  border:0;
+}
+.auth-logo {
+  display:block;
+  object-fit:contain;
+  background:transparent !important;
+  border:0;
+  box-shadow:0 0 38px rgba(155,92,255,.28);
+}
+.app-download-section { margin:18px 0 30px; }
+.app-download-card {
+  min-width:0;
+  display:flex;
+  align-items:center;
+  gap:18px;
+  padding:19px 22px;
+  border:1px solid rgba(187,132,255,.23);
+  border-radius:18px;
+  background:
+    radial-gradient(ellipse at 0 0,rgba(147,82,245,.17),transparent 55%),
+    linear-gradient(115deg,rgba(25,17,43,.98),rgba(15,11,27,.96));
+  box-shadow:0 16px 45px rgba(0,0,0,.18);
+}
+.app-download-logo { flex:0 0 58px; width:58px; height:58px; object-fit:contain; }
+.app-download-copy { min-width:0; flex:1; }
+.app-download-copy h2 {
+  margin-top:5px;
+  color:#fff;
+  font:800 clamp(18px,2.2vw,25px) "Outfit",sans-serif;
+}
+.app-download-copy p { margin-top:5px; color:#b4a7c6; font-size:11px; line-height:1.6; }
+.app-download-copy small,
+.auth-app-download small {
+  display:block;
+  margin-top:7px;
+  color:#9689aa;
+  font-size:9px;
+  line-height:1.5;
+}
+.app-download-button,
+.auth-download-button {
+  flex:0 0 auto;
+  min-height:45px;
+  padding:0 17px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  color:#fff;
+  background:linear-gradient(110deg,#9252ed,#c05be1);
+  border:1px solid rgba(230,205,255,.28);
+  border-radius:11px;
+  box-shadow:0 8px 24px rgba(139,82,220,.25);
+  font-size:10px;
+  font-weight:900;
+  letter-spacing:.8px;
+  cursor:pointer;
+  transition:transform .2s,filter .2s,opacity .2s;
+}
+.app-download-button:hover,
+.auth-download-button:hover { transform:translateY(-2px); filter:brightness(1.12); }
+.app-download-button:disabled,
+.auth-download-button:disabled { opacity:.65; cursor:wait; transform:none; }
+.app-download-button span,
+.auth-download-button span { font-size:17px; line-height:1; }
+.auth-app-download {
+  margin-top:21px;
+  padding-top:17px;
+  border-top:1px solid rgba(191,143,255,.16);
+  text-align:center;
+}
+.auth-download-button { width:100%; }
+.auth-app-download small { color:#a99db9; }
+
+/* =========================================================
+   FULLSCREEN PLAYER: KEEP CLEAR OF THE FIXED MINI PLAYER
+========================================================= */
+.expanded-player {
+  inset:0 0 94px 0;
+  height:auto;
+  max-height:none;
+  overflow-x:hidden;
+  overflow-y:auto;
+  padding-bottom:28px;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-gutter:stable;
+}
+.expanded-layout {
+  min-height:0;
+  height:auto;
+  align-items:start;
+  margin:22px auto 26px;
+}
+.expanded-main { min-width:0; padding-bottom:12px; }
+.expanded-queue {
+  min-height:220px;
+  max-height:calc(100dvh - 150px);
+  overflow:hidden;
+}
+.expanded-queue-list {
+  flex:1 1 auto;
+  min-height:0;
+  max-height:none;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+}
+body.expanded-player-open { overflow:hidden; }
+
+@media (max-width:760px) {
+  .app-download-card { align-items:flex-start; flex-wrap:wrap; gap:12px; padding:15px; }
+  .app-download-logo { width:46px; height:46px; flex-basis:46px; }
+  .app-download-copy { flex:1 1 calc(100% - 65px); }
+  .app-download-button { width:100%; min-height:43px; }
+  .expanded-player {
+    inset:0 0 calc(84px + env(safe-area-inset-bottom)) 0;
+    padding:62px 13px 22px;
+    overflow-y:auto;
+  }
+  .expanded-layout {
+    min-height:0;
+    height:auto;
+    margin:12px auto 18px;
+    grid-template-columns:minmax(0,1fr);
+    align-items:start;
+    gap:16px;
+  }
+  .expanded-main { width:100%; padding-bottom:8px; }
+  .expanded-queue {
+    width:100%;
+    min-height:190px;
+    max-height:48dvh;
+    padding:12px;
+  }
+  .expanded-queue-list { min-height:0; }
+}
+@media (max-width:760px) and (orientation:landscape) {
+  .expanded-player {
+    inset:0 0 calc(62px + env(safe-area-inset-bottom)) 0;
+    padding:44px 12px 18px;
+    overflow-y:auto !important;
+  }
+  .expanded-topline { display:flex !important; }
+  .expanded-layout {
+    min-height:0;
+    height:auto !important;
+    margin:10px auto 15px;
+    grid-template-columns:minmax(0,1fr) minmax(210px,.9fr);
+    align-items:start;
+    gap:12px;
+  }
+  .expanded-main { justify-content:flex-start; }
+  .expanded-art-wrap { width:min(38dvh,32vw,190px); }
+  .expanded-track-info { margin-top:7px; }
+  .expanded-track-info h1 { font-size:17px; }
+  .expanded-track-info p { font-size:10px; }
+  .expanded-progress { margin-top:7px; }
+  .expanded-controls { margin-top:2px; }
+  .expanded-queue {
+    min-height:160px;
+    max-height:calc(100dvh - 125px);
+    padding:9px;
+  }
+}
