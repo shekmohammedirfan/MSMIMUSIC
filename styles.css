@@ -3912,3 +3912,36 @@ body.expanded-player-open { overflow:hidden; }
   #library-section.all-music-view .track-header span:last-child,
   #library-section.all-music-view .track-row .offline-track-status { display: none; }
 }
+
+
+/* MSMI MUSIC — rounded now-playing artwork, Discover list mode and album layouts */
+.now-playing-art { display:grid; place-items:center; }
+.now-disc,.now-disc-cover,.now-disc-cover img { border-radius:50% !important; }
+.now-disc { overflow:hidden; box-shadow:0 18px 48px #0009,0 0 0 1px #ffffff24,0 0 34px #a855f733; }
+.now-disc-cover img { object-fit:cover; }
+.collection-view-toolbar,.discover-view-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; color:#a99bbd; font-size:10px; font-weight:800; letter-spacing:1px; }
+.view-mode-switch { display:flex; flex-wrap:wrap; gap:6px; }
+.view-mode-switch button { min-height:34px; padding:7px 11px; border:1px solid #ffffff18; border-radius:9px; color:#bdb0ce; background:#ffffff08; font:700 10px inherit; cursor:pointer; transition:.18s ease; }
+.view-mode-switch button.active,.view-mode-switch button:hover { color:#fff; border-color:#b77aff80; background:#9b5cff24; }
+.discover-track-meta { display:flex; min-width:0; flex-direction:column; align-items:flex-start; gap:4px; }
+.discover-track-meta .offline-track-status { margin-top:4px; }
+.discover-list-view .discover-track-grid { display:flex; flex-direction:column; gap:7px; }
+.discover-list-view .discover-track-card { display:grid; grid-template-columns:54px minmax(0,1fr); align-items:center; gap:12px; width:100%; min-height:72px; padding:8px 12px; border-radius:12px; }
+.discover-list-view .discover-track-art { width:54px; height:54px; aspect-ratio:1; margin:0; border-radius:50%; }
+.discover-list-view .discover-track-art i { opacity:1; transform:none; width:25px; height:25px; font-size:10px; }
+.discover-list-view .discover-track-meta strong { font-size:13px; }
+.discover-list-view .discover-track-meta small { font-size:11px; }
+.album-layout-list .msmi-collection-grid { display:flex; flex-direction:column; gap:8px; }
+.album-layout-list .album-image-card { display:grid; grid-template-columns:72px minmax(0,1fr); grid-template-rows:auto auto auto; align-items:center; column-gap:13px; width:100%; padding:9px 12px; text-align:left; }
+.album-layout-list .album-square-stage { grid-column:1; grid-row:1 / span 4; width:72px; height:72px; margin:0; border-radius:10px; }
+.album-layout-list .album-square-stage .album-cover-image,.album-layout-list .album-square-stage .album-cover-fallback { border-radius:10px; }
+.album-layout-list .album-image-card > strong,.album-layout-list .album-image-card > span,.album-layout-list .album-image-card > small { min-width:0; text-align:left; }
+.album-layout-list .album-image-card > strong { grid-column:2; align-self:end; }
+.album-layout-list .album-image-card > span,.album-layout-list .album-image-card > small { grid-column:2; }
+.album-layout-compact .msmi-collection-grid { grid-template-columns:repeat(auto-fill,minmax(118px,1fr)); gap:10px; }
+.album-layout-compact .album-image-card { padding:8px; border-radius:12px; }
+.album-layout-compact .album-square-stage { border-radius:50%; width:82%; margin:0 auto 9px; }
+.album-layout-compact .album-square-stage .album-cover-image,.album-layout-compact .album-square-stage .album-cover-fallback { border-radius:50%; }
+.album-layout-compact .album-image-card > strong { font-size:11px; }
+.album-layout-compact .album-image-card > span,.album-layout-compact .album-image-card > small { font-size:9px; }
+@media(max-width:600px) { .collection-view-toolbar,.discover-view-toolbar { align-items:flex-start; flex-direction:column; } .view-mode-switch { width:100%; } .view-mode-switch button { flex:1; } .album-layout-list .album-image-card { grid-template-columns:60px minmax(0,1fr); } .album-layout-list .album-square-stage { width:60px; height:60px; } }
