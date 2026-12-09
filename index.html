@@ -7,11 +7,13 @@
   <meta name="theme-color" content="#090909">
   <meta name="description" content="MSMI MUSIC - Your personal high-quality music library.">
   <title>MSMI MUSIC | Premium Music Player</title>
+
   <link rel="stylesheet" href="styles.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
+
 <body>
   <div class="app-shell">
 
@@ -22,6 +24,7 @@
       </a>
 
       <div class="side-label">MENU</div>
+
       <nav class="navigation">
         <button class="nav-item active" data-view="all">
           <span>⌂</span> Discover
@@ -33,6 +36,7 @@
 
       <div class="sidebar-bottom">
         <div class="side-label">YOUR LIBRARY</div>
+
         <div class="library-info">
           <div class="library-icon">♫</div>
           <div>
@@ -45,18 +49,27 @@
           ⚙ <span>Settings</span>
         </button>
 
-        <div class="sidebar-footer">MSMI MUSIC <span>•</span> YOUR SOUND. YOUR WORLD.</div>
+        <div class="sidebar-footer">
+          MSMI MUSIC <span>•</span> YOUR SOUND. YOUR WORLD.
+        </div>
       </div>
     </aside>
 
     <main class="main-content">
       <header class="topbar">
         <div class="mobile-brand">MSMI<span class="orange"> MUSIC</span></div>
+
         <div class="search-box">
           <span>⌕</span>
-          <input id="search" type="search" placeholder="Search songs, artists, albums...">
+          <input
+            id="search"
+            type="search"
+            placeholder="Search songs, artists, albums..."
+            autocomplete="off"
+          >
           <kbd>SEARCH</kbd>
         </div>
+
         <div class="top-status">
           <span class="status-dot"></span>
           <span id="connection-status">CONNECTING</span>
@@ -65,22 +78,36 @@
 
       <section class="hero">
         <div class="hero-content">
-          <div class="eyebrow"><span></span> THE NEXT MUSIC EXPERIENCE</div>
+          <div class="eyebrow">
+            <span></span> THE NEXT MUSIC EXPERIENCE
+          </div>
+
           <h1>FEEL THE<br><span class="gradient-text">SOUND.</span></h1>
-          <p>Your music. Your collection. Your world.<br>Experience every beat in style.</p>
-          <button class="primary-button" id="explore-button">EXPLORE MUSIC <span>→</span></button>
+
+          <p>
+            Your music. Your collection. Your world.<br>
+            Experience every beat in style.
+          </p>
+
+          <button class="primary-button" id="explore-button">
+            EXPLORE MUSIC <span>→</span>
+          </button>
         </div>
+
         <div class="hero-art">
           <div class="orbit orbit-one"></div>
           <div class="orbit orbit-two"></div>
+
           <div class="vinyl">
             <div class="vinyl-grooves"></div>
             <div class="vinyl-label">MSMI<br><small>MUSIC</small></div>
           </div>
+
           <div class="hero-equalizer">
             <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
           </div>
         </div>
+
         <div class="hero-glow"></div>
       </section>
 
@@ -88,9 +115,14 @@
         <div class="section-heading">
           <div>
             <div class="eyebrow">YOUR COLLECTION</div>
-            <h2 id="view-title">All Tracks <span class="count" id="track-count">0</span></h2>
+            <h2 id="view-title">
+              All Tracks <span class="count" id="track-count">0</span>
+            </h2>
           </div>
-          <button class="text-button" id="refresh-button">↻ Refresh library</button>
+
+          <button class="text-button" id="refresh-button">
+            ↻ Refresh library
+          </button>
         </div>
 
         <div class="filter-row">
@@ -119,7 +151,9 @@
           <div class="empty-icon">♫</div>
           <h3>No music found</h3>
           <p>Add MP3, FLAC or WAV files to your GitHub music folder.</p>
-          <button class="primary-button" id="empty-refresh">REFRESH LIBRARY</button>
+          <button class="primary-button" id="empty-refresh">
+            REFRESH LIBRARY
+          </button>
         </div>
       </section>
 
@@ -135,11 +169,17 @@
   <div class="player-bar">
     <div class="now-playing">
       <div class="mini-cover" id="mini-cover">♫</div>
+
       <div class="now-info">
         <strong id="now-title">Nothing playing</strong>
         <small id="now-artist">Choose a track to begin</small>
       </div>
-      <button class="favorite-button player-favorite" id="player-favorite" title="Favorite">♡</button>
+
+      <button
+        class="favorite-button player-favorite"
+        id="player-favorite"
+        title="Favorite"
+      >♡</button>
     </div>
 
     <div class="player-center">
@@ -150,6 +190,7 @@
         <button id="next-button" title="Next">▶|</button>
         <button id="repeat-button" title="Repeat">↻</button>
       </div>
+
       <div class="progress-row">
         <span id="current-time">0:00</span>
         <input id="progress" type="range" min="0" max="100" value="0">
@@ -166,9 +207,13 @@
   <div class="modal hidden" id="settings-modal">
     <div class="modal-card">
       <button class="modal-close" id="settings-close">×</button>
+
       <div class="eyebrow">CONFIGURATION</div>
       <h2>Music Library Settings</h2>
-      <p class="modal-description">Connect this player to your public GitHub music repository.</p>
+
+      <p class="modal-description">
+        Connect this player to your public GitHub music repository.
+      </p>
 
       <label for="repo-owner">GitHub username</label>
       <input id="repo-owner" type="text" placeholder="Your GitHub username">
@@ -180,15 +225,21 @@
       <input id="repo-branch" type="text" placeholder="main">
 
       <label for="repo-folder">Music folder</label>
-      <input id="repo-folder" type="text" placeholder="music">
+      <input id="repo-folder" type="text" placeholder="MSMI_SONG">
 
-      <button class="primary-button save-settings" id="settings-save">SAVE & SCAN LIBRARY</button>
-      <p class="settings-note">The repository must be public for the player to scan and stream without authentication.</p>
+      <button class="primary-button save-settings" id="settings-save">
+        SAVE & SCAN LIBRARY
+      </button>
+
+      <p class="settings-note">
+        The repository must be public for the player to scan and stream without authentication.
+      </p>
     </div>
   </div>
 
   <div id="toast" class="toast"></div>
 
+  <!-- Load configuration before the player script -->
   <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
