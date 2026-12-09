@@ -353,6 +353,13 @@
       user.id
     );
 
+    try {
+      localStorage.setItem("msmi-last-approved-profile", JSON.stringify({
+        id: user.id, username: userProfile.username, role: userProfile.role,
+        status: userProfile.status, verifiedAt: Date.now()
+      }));
+    } catch {}
+
     console.log("MSMI MUSIC authenticated:", {
       username: userProfile.username,
       role: userProfile.role,
@@ -632,7 +639,16 @@
     if (!user) return;
 
     try {
-      const userProfile = await getApprovedProfile(user.id);
+      let userProfile;
+      if (!navigator.onLine) {
+        const cached = JSON.parse(localStorage.getItem("msmi-last-approved-profile") || "null");
+        if (!cached || cached.id !== user.id || cached.status !== "approved") {
+          throw new Error("Connect to the internet once to verify this account before offline listening.");
+        }
+        userProfile = cached;
+      } else {
+        userProfile = await getApprovedProfile(user.id);
+      }
       saveUserSession(user, userProfile);
       startMusicPlayer();
     } catch (restoreError) {
