@@ -26,7 +26,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            APP/android
+            APP/MSMIMUSIC.apk
+          sparse-checkout-cone-mode: false
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
