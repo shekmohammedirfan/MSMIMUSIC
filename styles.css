@@ -3945,3 +3945,29 @@ body.expanded-player-open { overflow:hidden; }
 .album-layout-compact .album-image-card > strong { font-size:11px; }
 .album-layout-compact .album-image-card > span,.album-layout-compact .album-image-card > small { font-size:9px; }
 @media(max-width:600px) { .collection-view-toolbar,.discover-view-toolbar { align-items:flex-start; flex-direction:column; } .view-mode-switch { width:100%; } .view-mode-switch button { flex:1; } .album-layout-list .album-image-card { grid-template-columns:60px minmax(0,1fr); } .album-layout-list .album-square-stage { width:60px; height:60px; } }
+
+
+/* FIX: force the main Now Playing album artwork to a true circular disc.
+   Keep the player panel and song-details layout unchanged. */
+#now-playing-panel .now-playing-art,
+#now-playing-panel #now-disc {
+  border-radius: 50% !important;
+}
+#now-playing-panel #now-disc {
+  width: 100%;
+  height: 100%;
+  overflow: hidden !important;
+  clip-path: circle(50% at 50% 50%);
+}
+#now-playing-panel #now-disc-cover,
+#now-playing-panel #now-disc-cover img {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 50% !important;
+  overflow: hidden !important;
+}
+#now-playing-panel #now-disc-cover img {
+  display: block;
+  object-fit: cover;
+  object-position: center;
+}
