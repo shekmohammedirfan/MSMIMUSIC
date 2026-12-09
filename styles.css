@@ -3620,3 +3620,23 @@ body.expanded-player-open { overflow:hidden; }
 .skip-loading-button{position:absolute;left:50%;top:calc(50% + 148px);transform:translateX(-50%);min-height:42px;padding:0 20px;border:1px solid rgba(195,151,255,.45);border-radius:999px;color:#f4eaff;background:rgba(137,78,213,.2);font:800 10px "DM Sans",sans-serif;letter-spacing:1.2px;white-space:nowrap;cursor:pointer;transition:background .2s,border-color .2s}
 .skip-loading-button:hover,.skip-loading-button:focus-visible{background:rgba(151,91,255,.38);border-color:#d1a8ff;outline:2px solid rgba(190,145,255,.35);outline-offset:3px}
 @media(max-height:520px){.skip-loading-button{top:calc(50% + 112px)}}
+
+
+/* Faster library metadata and clear offline status on songs and albums */
+.track-header { grid-template-columns:32px minmax(160px,1fr) 52px 64px 34px 38px 28px 84px; }
+.track-row { grid-template-columns:32px minmax(160px,1fr) 52px 64px 34px 38px 28px 84px; }
+.offline-track-status { justify-self:end; display:inline-flex; align-items:center; justify-content:center; min-width:78px; min-height:22px; padding:0 7px; border:1px solid transparent; border-radius:999px; font-size:7px; font-weight:900; letter-spacing:.35px; white-space:nowrap; }
+.offline-track-status.is-offline,.album-offline-status.is-offline { color:#78e7b5; background:#31c98a16; border-color:#43d79a48; }
+.offline-track-status.is-online { color:#a99bb9; background:#ffffff08; border-color:#ffffff14; }
+.offline-track-status.is-checking { color:#c9b5e7; background:#9b5cff12; border-color:#9b5cff30; }
+.offline-track-status.is-downloading,.album-offline-status.is-downloading { color:#ffd58a; background:#d99b3018; border-color:#d99b3055; }
+.album-offline-status { display:inline-flex !important; width:fit-content; align-items:center; margin-top:8px !important; padding:5px 8px; border:1px solid #ffffff18; border-radius:999px; color:#b9a9ce !important; background:#ffffff08; font-size:8px !important; font-weight:900; letter-spacing:.35px !important; }
+.album-loading-note { margin:0 0 12px; padding:9px 12px; border:1px solid #9b5cff30; border-radius:9px; color:#cbb6ea; background:#9b5cff0d; font-size:9px; }
+@media(max-width:1050px) and (min-width:801px) { .track-header { grid-template-columns:28px minmax(120px,1fr) 45px 55px 28px 34px 26px 78px; } .track-row { grid-template-columns:28px minmax(120px,1fr) 45px 55px 28px 34px 26px 78px; gap:6px; } }
+@media(max-width:800px) {
+  .track-header { grid-template-columns:24px minmax(0,1fr) 26px 78px; gap:6px; }
+  .track-header span:nth-child(3),.track-header span:nth-child(4),.track-header span:nth-child(6),.track-header span:nth-child(7) { display:none; }
+  .track-row { grid-template-columns:24px minmax(0,1fr) 26px 26px 78px; gap:6px; }
+  .track-row .format-tag,.track-row .quality,.track-row .track-duration { display:none; }
+  .offline-track-status { min-width:72px; font-size:6px; padding:0 5px; }
+}
