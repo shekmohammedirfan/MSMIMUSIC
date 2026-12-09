@@ -77,6 +77,8 @@
     })[char]);
 
   function showLoading(message = "Please wait...") {
+    // No blocking loading animation in the Android app.
+    if (IS_ANDROID_APP) return;
     const overlay = $("#msmi-loading");
     if (!overlay) return;
     setText("#msmi-loading-text", message);
@@ -219,7 +221,17 @@
   }
 
   function fileURL(path) {
-    return raw + path.split("/").map(encodeURIComponent).join("/");
+    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+    if (IS_ANDROID_APP) {
+      const safeBranch = encodeURIComponent(branch);
+      return "https://cdn.jsdelivr.net/gh/" + owner + "/" + repo + "@" + safeBranch + "/" + encodedPath;
+    }
+    return raw + encodedPath;
+  }
+
+  function githubRawFileURL(track) {
+    const safePath = String(track?.path || "").split("/").map(encodeURIComponent).join("/");
+    return raw + safePath;
   }
 
   function cdnFileURL(track) {
@@ -577,7 +589,7 @@
       }
 
       if (!files.length) {
-        const manifestResponse = await fetch(raw + "music-library.json", { cache: "no-store" });
+        const manifestResponse = await fetch("music-library.json", { cache: "no-store" });
         if (!manifestResponse.ok) {
           throw treeError || new Error(`Music catalog unavailable (HTTP ${manifestResponse.status})`);
         }
@@ -1364,11 +1376,10 @@
     } catch (error) {
       console.error("Audio playback error:", error);
 
-      // GitHub raw is the primary source. Retry one time through jsDelivr
-      // if that host cannot stream the track on this Android device.
-      if (IS_ANDROID_APP && !offlineURL && !track.androidCdnRetried) {
-        track.androidCdnRetried = true;
-        const fallbackURL = cdnFileURL(track);
+      // jsDelivr is primary on Android. Retry GitHub Raw if the CDN fails.
+      if (IS_ANDROID_APP && !offlineURL && !track.androidRawRetried) {
+        track.androidRawRetried = true;
+        const fallbackURL = githubRawFileURL(track);
         if (fallbackURL && fallbackURL !== playbackURL) {
           try {
             setText("#connection-status", "RETRYING MUSIC STREAM");
