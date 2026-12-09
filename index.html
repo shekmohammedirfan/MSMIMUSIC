@@ -300,7 +300,7 @@
   <script>
     // The Android wrapper uses its own asset refresh policy. Do not let an
     // older service-worker shell keep stale JS or logo assets in the APK.
-    if ("serviceWorker" in navigator && !/MSMIMUSICAndroid\\//i.test(navigator.userAgent || "")) {
+    if ("serviceWorker" in navigator && !/MSMIMUSICAndroid\//i.test(navigator.userAgent || "")) {
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("/sw.js", { scope: "/" })
           .catch(error => console.warn("MSMIMUSIC service worker is unavailable:", error));
