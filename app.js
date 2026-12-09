@@ -2025,7 +2025,7 @@
       }
     });
     activeQueue = valid;
-    activeQueueSource = source;
+    activeQueueSource = source ? { ...source, trackIndexes: valid.slice() } : null;
   }
 
   function prepareQueueForTrack(index) {
@@ -2083,7 +2083,7 @@
     const track = tracks[index];
     if (!track) return;
     const source = activeQueueSource;
-    if (source && activeQueue?.includes(index)) {
+    if (source && (source.trackIndexes || activeQueue || []).includes(index)) {
       if (source.type === "playlist" && source.id) { await openPlaylist(source.id); return; }
       if (source.type === "recently-added") { openRecentlyAddedPlaylist(); return; }
       if (source.type === "album") {
