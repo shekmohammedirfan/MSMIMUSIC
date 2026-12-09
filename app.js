@@ -779,12 +779,12 @@
         else uncached.push(track);
       });
 
+      const githubUncached = uncached.filter(track => !track.storagePath);
       metadataReadCount = 0;
-      metadataReadTotal = uncached.length;
+      metadataReadTotal = githubUncached.length;
       renderCurrentView();
 
       // Metadata loads in parallel batches after playable songs are displayed.
-      const githubUncached = uncached.filter(track => !track.storagePath);
       if (githubUncached.length) {
         const available = await loadTagReader();
         if (available && !skipMetadataScan) {
