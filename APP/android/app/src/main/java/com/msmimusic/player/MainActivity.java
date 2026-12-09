@@ -51,7 +51,7 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final String HOME_URL = "https://msmi-music.vercel.app/index.html";
     private static final String WEBSITE_HOST = "msmi-music.vercel.app";
-    private static final String APP_VERSION = "1.3.1";
+    private static final String APP_VERSION = "1.3.2";
 
     // Local fallback used only if the website's SVG logo cannot be loaded.
     private static final String FALLBACK_LOGO_SVG =
