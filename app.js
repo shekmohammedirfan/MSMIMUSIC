@@ -42,6 +42,7 @@
   let shuffle = false;
   let repeat = 0;
   let scanning = false;
+  let skipMetadataScan = false;
   let metadataPromise = null;
   let metadataDBPromise = null;
   let activeFilter = "all";
@@ -548,7 +549,8 @@
   async function scanLibrary() {
     if (scanning) return;
     scanning = true;
-    showLoading("Loading your music library...");
+    skipMetadataScan = false;
+    showLoading("Opening your music library...");
 
     setText("#connection-status", "SCANNING MUSIC");
 
@@ -599,9 +601,16 @@
       restorePlaybackState();
       renderTracks(tracks);
       updateCounts();
+      // Show playable tracks immediately; ID3 tags and artwork continue in the background.
+      hideLoading();
 
       if (!tracks.length) {
         setText("#connection-status", "NO MUSIC FOUND");
+        return;
+      }
+
+      if (skipMetadataScan) {
+        setText("#connection-status", "MUSIC READY · DETAILS SKIPPED");
         return;
       }
 
@@ -623,9 +632,18 @@
 
       renderCurrentView();
 
+      if (skipMetadataScan) {
+        setText("#connection-status", "MUSIC READY · DETAILS SKIPPED");
+        return;
+      }
+
       if (uncached.length) {
         const available = await loadTagReader();
-        if (!available) throw new Error("Metadata library could not load.");
+        if (!available) {
+          console.warn("Metadata reader unavailable; basic song playback remains ready.");
+          setText("#connection-status", "MUSIC READY · BASIC DETAILS");
+          return;
+        }
       }
 
       // Six parallel metadata reads instead of three.
@@ -2447,6 +2465,14 @@
     // Main document click delegation.
     document.addEventListener("click", async event => {
       const target = event.target;
+
+      if (target.closest("#skip-loading")) {
+        skipMetadataScan = true;
+        hideLoading();
+        setText("#connection-status", "MUSIC READY · DETAILS SKIPPED");
+        toast("Loading screen skipped. Songs are ready; extra details were skipped.");
+        return;
+      }
 
       if (target.closest("#offline-options")) { await showOfflineOptions(); return; }
       if (target.closest("#multi-select-toggle")) {
