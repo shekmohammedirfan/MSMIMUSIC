@@ -2989,6 +2989,29 @@
         message: audio.error?.message,
         source: audio.currentSrc
       });
+
+      // If the Android CDN stream fails after play() has already returned,
+      // retry the same song once from GitHub Raw.
+      const track = tracks[currentIndex];
+      if (IS_ANDROID_APP && track && !offlineObjectURLs.has(track.path) &&
+          !track.androidRawRetried) {
+        const fallbackURL = githubRawFileURL(track);
+        if (fallbackURL && fallbackURL !== audio.currentSrc) {
+          track.androidRawRetried = true;
+          audio.pause();
+          audio.src = fallbackURL;
+          audio.load();
+          audio.play().then(() => {
+            updatePlayButton();
+            toast("Switched to the backup music server.");
+          }).catch(error => {
+            console.warn("Backup stream also failed:", error);
+            toast("Song could not be streamed. Check your internet connection.");
+          });
+          return;
+        }
+      }
+
       const message = code === 2
         ? "Song network error. Check the internet connection."
         : code === 3
