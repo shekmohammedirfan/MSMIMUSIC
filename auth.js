@@ -285,14 +285,12 @@
 
     if (data.status !== "approved") {
       if (data.status === "rejected") {
-        throw new Error(
-          "Your access request was rejected by the admin."
-        );
+        throw new Error("Your access request was rejected by the admin.");
       }
-
-      throw new Error(
-        "Your account is pending admin approval."
-      );
+      if (data.status === "blocked") {
+        throw new Error("Your account has been blocked by the admin. Contact support.");
+      }
+      throw new Error("Your account is pending admin approval.");
     }
 
     return data;
