@@ -2250,8 +2250,11 @@
           <div class="playlist-detail-actions">
             <button class="primary-button" data-play-playlist>▶ PLAY ALL</button>
              <button class="text-button" data-download-current-playlist>⇩ SAVE OFFLINE</button>
+            ${(playlist.user_id === profile.id || (isAdmin && playlist.is_admin_playlist))
+              ? '<button class="text-button" data-add-to-open-playlist>＋ ADD SONGS</button>'
+              : ""}
             ${(playlist.user_id === profile.id || isAdmin)
-              ? '<button class="text-button" data-add-to-open-playlist>＋ ADD SONGS</button><button class="text-button danger-action" data-delete-current-playlist>DELETE PLAYLIST</button>'
+              ? '<button class="text-button danger-action" data-delete-current-playlist>DELETE PLAYLIST</button>'
               : ""}
           </div>
         </div>
