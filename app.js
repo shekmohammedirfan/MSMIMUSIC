@@ -2339,7 +2339,7 @@
           <div class="playlist-detail-actions"><button class="primary-button" data-play-recently-added>▶ PLAY ALL</button></div>
         </div>
       </div>
-      <div class="discover-track-grid recently-added-track-grid">${recent.map(track => discoverTrackCard(track, "NEW")).join("")}</div>
+      <div class="discover-track-grid recently-added-track-grid">${recent.map(track => recentlyAddedTrackCard(track)).join("")}</div>
       ${recent.length ? "" : '<p class="recently-added-empty">New uploads and songs detected during library refresh will appear here.</p>'}
     `;
     setText("#track-count", String(recent.length));
@@ -3264,6 +3264,19 @@
       </button>`;
   }
 
+  function recentlyAddedTrackCard(track) {
+    const albumIndex = getAlbums().findIndex(album =>
+      album.name === (track.album || "Unknown Album") &&
+      album.artist === (track.artist || "Unknown Artist")
+    );
+    const album = albumIndex >= 0 ? getAlbums()[albumIndex] : null;
+    const songIndex = tracks.indexOf(track);
+    return `<button class="discover-track-card recently-added-song-card" data-open-song-album="${albumIndex}" data-fallback-play="${songIndex}" type="button">
+      <span class="discover-track-art">${track.art ? `<img src="${track.art}" alt="" loading="lazy" decoding="async">` : "♫"}<i>↗</i></span>
+      <span class="discover-track-meta"><strong>${escapeHTML(track.name)}</strong><small>${escapeHTML(track.artist || "Unknown Artist")}</small><small class="recent-song-album">${escapeHTML(track.album || "Unknown Album")} · ${album ? album.tracks.length : 1} songs</small>${offlineStatusMarkup(track)}</span>
+    </button>`;
+  }
+
   function renderDiscover() {
     const container = $("#track-list");
     if (!container) return;
@@ -3290,7 +3303,7 @@
         </div>
       </div>
       <div class="discover-welcome"><span class="eyebrow">YOUR PERSONAL SOUNDTRACK</span><h2>Good music. Great moments.</h2><p>Fresh picks, your recent listening and albums from the MSMI MUSIC library.</p></div>
-      <section class="discover-section recently-added-section"><div class="discover-section-heading"><div><span class="eyebrow">NEW IN YOUR LIBRARY</span><h2>Recently Added</h2></div><span>${recentlyAdded.length} songs</span></div>${recentlyAdded.length ? `<div class="discover-track-grid">${recentlyAdded.slice(0,8).map(track => discoverTrackCard(track,"NEW")).join("")}</div>` : `<p class="recently-added-empty">New songs added to your library will appear here automatically.</p>`}<button class="discover-see-all" data-open-smart-playlist="recently-added">Open Recently Added playlist →</button></section>
+      <section class="discover-section recently-added-section"><div class="discover-section-heading"><div><span class="eyebrow">NEW IN YOUR LIBRARY</span><h2>Recently Added</h2></div><span>${recentlyAdded.length} songs</span></div>${recentlyAdded.length ? `<div class="discover-track-grid">${recentlyAdded.slice(0,8).map(track => recentlyAddedTrackCard(track)).join("")}</div>` : `<p class="recently-added-empty">New songs added to your library will appear here automatically.</p>`}<button class="discover-see-all" data-open-smart-playlist="recently-added">Open Recently Added playlist →</button></section>
       ${recent.length ? `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Recently played</h2></div><span>${recent.length} tracks</span></div><div class="discover-track-grid">${recent.slice(0,8).map(track => discoverTrackCard(track,"RECENT")).join("")}</div></section>` : ""}
       <section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">MADE FOR YOUR LIBRARY</span><h2>Quick picks</h2></div><span>Tap to play</span></div><div class="discover-track-grid">${picks.map(track => discoverTrackCard(track)).join("")}</div></section>
       ${albums.length ? `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">EXPLORE YOUR COLLECTION</span><h2>Albums for you</h2></div><button class="discover-see-all" data-discover-view="albums">See all</button></div><div class="discover-album-grid">${albums.map(album => { const idx=albumIndex(album); return `<button class="discover-album-card" data-album-index="${idx}" type="button"><span class="discover-album-art">${album.art ? `<img src="${album.art}" alt="" loading="lazy" decoding="async">` : "♫"}</span><strong>${escapeHTML(album.name)}</strong><small>${escapeHTML(album.artist)} · ${album.tracks.length} songs</small></button>`; }).join("")}</div></section>` : ""}
@@ -3665,6 +3678,21 @@
       }
       const discoverView = target.closest("[data-discover-view]");
       if (discoverView) { changeView(discoverView.dataset.discoverView); return; }
+
+      const recentAlbumCard = target.closest("[data-open-song-album]");
+      if (recentAlbumCard) {
+        const albumIndex = Number(recentAlbumCard.dataset.openSongAlbum);
+        const albums = getAlbums();
+        if (Number.isInteger(albumIndex) && albumIndex >= 0 && albums[albumIndex]) {
+          currentAlbum = albums[albumIndex];
+          currentView = "album-detail";
+          setText("#view-title", currentAlbum.name);
+          renderTracks(currentAlbum.tracks);
+        } else {
+          await playTrack(Number(recentAlbumCard.dataset.fallbackPlay));
+        }
+        return;
+      }
 
       const discoverPlay = target.closest("[data-play-index]");
       if (discoverPlay) { await playTrack(Number(discoverPlay.dataset.playIndex)); return; }
