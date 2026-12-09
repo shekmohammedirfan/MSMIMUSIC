@@ -167,6 +167,12 @@
           </button>
         </div>
 
+        <div class="offline-toolbar">
+          <button class="offline-action" id="offline-options">⇩ OFFLINE SONGS</button>
+          <button class="offline-action" id="multi-select-toggle">☷ SELECT SONGS</button>
+          <button class="offline-action primary" id="create-selected-playlist" disabled>＋ CREATE PLAYLIST (<span id="selected-song-count">0</span>)</button>
+        </div>
+
         <div class="filter-row">
           <button class="filter-chip active" data-filter="all">All music</button>
           <button class="filter-chip" data-filter="mp3">MP3</button>
@@ -204,6 +210,10 @@
         <span>POWERED BY YOUR MUSIC COLLECTION</span>
       </footer>
     </main>
+  </div>
+
+  <div id="msmi-loading" class="msmi-loading" aria-live="polite" aria-hidden="true">
+    <div class="msmi-loading-content"><img src="/msmi-logo.svg" alt="MSMI MUSIC"><div class="msmi-loading-ring"></div><strong>MSMI MUSIC</strong><span id="msmi-loading-text">Preparing your music...</span></div>
   </div>
 
   <audio id="audio-player" preload="metadata"></audio>
