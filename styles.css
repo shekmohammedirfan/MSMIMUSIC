@@ -3194,3 +3194,48 @@ body.expanded-player-open { overflow:hidden; }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; transition-duration:.01ms !important; }
 }
+
+
+/* Embedded album-cover rendering fixes */
+.album-image-card { overflow:hidden; }
+.album-image-card > .album-cover-image {
+  display:block !important;
+  width:100% !important;
+  height:auto !important;
+  aspect-ratio:1 / 1 !important;
+  object-fit:cover !important;
+  object-position:center !important;
+  border-radius:10px !important;
+  margin:0 0 12px !important;
+  background:#211431;
+}
+.album-cover-fallback {
+  width:100%;
+  aspect-ratio:1 / 1;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-direction:column;
+  gap:8px;
+  overflow:hidden;
+  margin:0 0 12px;
+  padding:12px;
+  border-radius:10px;
+  background:
+    radial-gradient(circle at 20% 20%,rgba(223,181,255,.55),transparent 33%),
+    linear-gradient(140deg,#28103f,#8950cc 58%,#171027);
+}
+.album-cover-fallback span { color:#fff; font-size:clamp(32px,5vw,58px); }
+.album-cover-fallback small {
+  max-width:100%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  color:#eee0ff;
+  font-size:9px;
+  letter-spacing:1.2px;
+  text-transform:uppercase;
+}
+@media(max-width:760px) {
+  .album-image-card > .album-cover-image { border-radius:8px !important; }
+}
