@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private ProgressBar progressBar;
     private View offlinePanel;
     private TextView offlineMessage;
+    private View appLoadingScreen;
 
     @SuppressLint({"SetJavaScriptEnabled", "InlinedApi"})
     @Override
@@ -56,6 +57,7 @@ public class MainActivity extends Activity {
         progressBar = findViewById(R.id.page_progress);
         offlinePanel = findViewById(R.id.offline_panel);
         offlineMessage = findViewById(R.id.offline_message);
+        appLoadingScreen = findViewById(R.id.app_loading_screen);
         Button retryButton = findViewById(R.id.retry_button);
         retryButton.setOnClickListener(view -> {
             offlinePanel.setVisibility(View.GONE);
@@ -109,6 +111,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                appLoadingScreen.setVisibility(View.VISIBLE);
                 offlinePanel.setVisibility(View.GONE);
                 progressBar.setVisibility(View.VISIBLE);
                 progressBar.setProgress(0);
@@ -117,6 +120,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 progressBar.setVisibility(View.GONE);
+                appLoadingScreen.setVisibility(View.GONE);
                 CookieManager.getInstance().flush();
             }
 
@@ -241,6 +245,7 @@ public class MainActivity extends Activity {
     }
 
     private void showOfflineMessage(String message) {
+        appLoadingScreen.setVisibility(View.GONE);
         offlineMessage.setText(message);
         offlinePanel.setVisibility(View.VISIBLE);
         progressBar.setVisibility(View.GONE);
