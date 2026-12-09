@@ -266,7 +266,8 @@
       name: row.title || filenameTitle(filename), artist: row.artist || "Unknown Artist",
       album: row.album || "MSMI Uploads", year: "", trackNumber: "", genre: "",
       format: filename.split(".").pop().toUpperCase(), art: artworkURL,
-      metadataLoaded: true, metadataCached: true, source: "supabase"
+      metadataLoaded: true, metadataCached: true, source: "supabase",
+      addedAt: row.created_at ? Date.parse(row.created_at) || 0 : 0
     };
   }
 
@@ -280,6 +281,20 @@
       return [];
     }
     return result.data || [];
+  }
+
+  function getRecentlyAddedTracks(limit = 24) {
+    return tracks.filter(track => Number(track.addedAt) > 0)
+      .sort((a, b) => Number(b.addedAt) - Number(a.addedAt)).slice(0, limit);
+  }
+
+  function rememberRecentlyAdded(trackList) {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem("msmi-recent-added") || "{}"); } catch {}
+    const now = Date.now();
+    trackList.forEach(track => { if (track?.path) { track.addedAt = now; saved[track.path] = now; } });
+    const entries = Object.entries(saved).sort((a,b) => b[1]-a[1]).slice(0,100);
+    try { localStorage.setItem("msmi-recent-added", JSON.stringify(Object.fromEntries(entries))); } catch {}
   }
 
   function filenameTitle(filename) {
@@ -737,10 +752,13 @@
       const uploadedRows = await fetchUploadedSongRows();
       if (!files.length && !uploadedRows.length) throw new Error("No playable songs were found in the music library.");
 
+      let recentAddedMap = {};
+      try { recentAddedMap = JSON.parse(localStorage.getItem("msmi-recent-added") || "{}"); } catch {}
       tracks = files.map((file, index) => {
         const filename = file.path.split("/").pop();
 
         return {
+          addedAt: Number(recentAddedMap[file.path] || 0),
           id: index,
           filename,
           size: Number(file.size || 0),
@@ -883,6 +901,7 @@
       });
 
       if (!additions.length) return;
+      rememberRecentlyAdded(additions);
       tracks.push(...additions);
       updateCounts();
       if (currentView !== "admin") renderCurrentView();
@@ -2273,6 +2292,12 @@
 
     container.innerHTML = `
       <div class="msmi-playlist-grid">
+        <button class="msmi-playlist-card msmi-smart-playlist-card" data-open-smart-playlist="recently-added" type="button">
+          <div class="playlist-art recently-added-art">♫</div>
+          <strong>Recently Added</strong>
+          <span>New songs in your library</span>
+          <small>SMART PLAYLIST · ${recentlyAdded.length} SONGS</small>
+        </button>
         ${selected.map(p => `
           <button class="msmi-playlist-card"
                   data-open-playlist="${p.id}">
@@ -2286,6 +2311,31 @@
     `;
 
     setText("#track-count", String(selected.length));
+  }
+
+  function openRecentlyAddedPlaylist() {
+    const container = $("#track-list");
+    if (!container) return;
+    const recent = getRecentlyAddedTracks(24);
+    activeQueue = recent.map(track => tracks.indexOf(track)).filter(index => index >= 0);
+    currentPlaylist = null;
+    container.classList.remove("discover-list-view");
+    container.innerHTML = `
+      <button class="back-collection" data-view="playlists">← BACK TO PLAYLISTS</button>
+      <div class="playlist-detail-head recently-added-detail">
+        <div class="playlist-art large recently-added-art">♫</div>
+        <div class="playlist-detail-copy">
+          <div class="eyebrow">MSMI MUSIC SMART PLAYLIST</div>
+          <h2>Recently Added</h2>
+          <p>Newest songs added to your library</p>
+          <p>${recent.length} songs</p>
+          <div class="playlist-detail-actions"><button class="primary-button" data-play-recently-added>▶ PLAY ALL</button></div>
+        </div>
+      </div>
+      <div class="discover-track-grid recently-added-track-grid">${recent.map(track => discoverTrackCard(track, "NEW")).join("")}</div>
+      ${recent.length ? "" : '<p class="recently-added-empty">New uploads and songs detected during library refresh will appear here.</p>'}
+    `;
+    setText("#track-count", String(recent.length));
   }
 
   async function openPlaylist(id) {
@@ -3211,6 +3261,7 @@
     const container = $("#track-list");
     if (!container) return;
     const recent = loadRecentTracks();
+    const recentlyAdded = getRecentlyAddedTracks(24);
     const albums = getAlbums().filter(album => album.tracks.length > 1).slice(0, 10);
     const picks = [...tracks].sort((a,b) => (a.name || "").localeCompare(b.name || "")).slice(0, 8);
     const genres = new Map();
@@ -3232,6 +3283,7 @@
         </div>
       </div>
       <div class="discover-welcome"><span class="eyebrow">YOUR PERSONAL SOUNDTRACK</span><h2>Good music. Great moments.</h2><p>Fresh picks, your recent listening and albums from the MSMI MUSIC library.</p></div>
+      <section class="discover-section recently-added-section"><div class="discover-section-heading"><div><span class="eyebrow">NEW IN YOUR LIBRARY</span><h2>Recently Added</h2></div><span>${recentlyAdded.length} songs</span></div>${recentlyAdded.length ? `<div class="discover-track-grid">${recentlyAdded.slice(0,8).map(track => discoverTrackCard(track,"NEW")).join("")}</div>` : `<p class="recently-added-empty">New songs added to your library will appear here automatically.</p>`}<button class="discover-see-all" data-open-smart-playlist="recently-added">Open Recently Added playlist →</button></section>
       ${recent.length ? `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Recently played</h2></div><span>${recent.length} tracks</span></div><div class="discover-track-grid">${recent.slice(0,8).map(track => discoverTrackCard(track,"RECENT")).join("")}</div></section>` : ""}
       <section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">MADE FOR YOUR LIBRARY</span><h2>Quick picks</h2></div><span>Tap to play</span></div><div class="discover-track-grid">${picks.map(track => discoverTrackCard(track)).join("")}</div></section>
       ${albums.length ? `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">EXPLORE YOUR COLLECTION</span><h2>Albums for you</h2></div><button class="discover-see-all" data-discover-view="albums">See all</button></div><div class="discover-album-grid">${albums.map(album => { const idx=albumIndex(album); return `<button class="discover-album-card" data-album-index="${idx}" type="button"><span class="discover-album-art">${album.art ? `<img src="${album.art}" alt="" loading="lazy" decoding="async">` : "♫"}</span><strong>${escapeHTML(album.name)}</strong><small>${escapeHTML(album.artist)} · ${album.tracks.length} songs</small></button>`; }).join("")}</div></section>` : ""}
@@ -3574,6 +3626,14 @@
           target.closest("#create-playlist-button")) {
         const name = prompt("Enter your new playlist name:");
         if (name) await createPlaylist(name);
+        return;
+      }
+
+      const smartPlaylist = target.closest("[data-open-smart-playlist]");
+      if (smartPlaylist?.dataset.openSmartPlaylist === "recently-added") { openRecentlyAddedPlaylist(); return; }
+      if (target.closest("[data-play-recently-added]")) {
+        const queue = activeQueue || [];
+        if (queue.length) await playTrack(queue[0]); else toast("No recently added songs are available yet.");
         return;
       }
 
