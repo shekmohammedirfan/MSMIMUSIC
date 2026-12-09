@@ -35,9 +35,9 @@ import android.widget.Toast;
 import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
-    private static final String HOME_URL = "https://appassets.androidplatform.net/index.html";
-    private static final String WEBSITE_HOST = "appassets.androidplatform.net";
-    private static final String APP_VERSION = "1.2.4";
+    private static final String HOME_URL = "https://msmi-music.vercel.app/index.html";
+    private static final String WEBSITE_HOST = "msmi-music.vercel.app";
+    private static final String APP_VERSION = "1.2.5";
 
     // Local fallback used only if the website's SVG logo cannot be loaded.
     private static final String FALLBACK_LOGO_SVG =
@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
         // Keep website, player, logo and song catalog files inside the APK.
         // Supabase and streamed audio remain online services.
         assetLoader = new WebViewAssetLoader.Builder()
+                .setDomain(WEBSITE_HOST)
                 .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this))
                 .build();
         Button retryButton = findViewById(R.id.retry_button);
@@ -156,6 +157,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 installLocalLogoFallback(view);
+                refreshAndroidWebAssets(view);
                 CookieManager.getInstance().flush();
             }
 
@@ -219,6 +221,32 @@ public class MainActivity extends Activity {
                 "var observer=new MutationObserver(function(){apply(document);});" +
                 "observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});" +
                 "}" +
+                "})();";
+        view.evaluateJavascript(script, null);
+    }
+
+    // Remove an old remote service-worker shell once after APK updates.
+    // IndexedDB is preserved so explicit offline song downloads stay saved.
+    private void refreshAndroidWebAssets(WebView view) {
+        String script =
+                "(function() {" +
+                "var key='msmi-android-assets-" + APP_VERSION + "';" +
+                "try { if(localStorage.getItem(key)) return; localStorage.setItem(key,'1'); }" +
+                "catch(e) { return; }" +
+                "var jobs=[];" +
+                "if(window.caches && caches.keys) {" +
+                "jobs.push(caches.keys().then(function(keys) {" +
+                "return Promise.all(keys.filter(function(name){return name.indexOf('msmimusic-')===0;})" +
+                ".map(function(name){return caches.delete(name);}));" +
+                "}));" +
+                "}" +
+                "if(navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {" +
+                "jobs.push(navigator.serviceWorker.getRegistrations().then(function(registrations) {" +
+                "return Promise.all(registrations.map(function(registration){return registration.unregister();}));" +
+                "}));" +
+                "}" +
+                "Promise.all(jobs).then(function(){window.location.reload();})" +
+                ".catch(function(){window.location.reload();});" +
                 "})();";
         view.evaluateJavascript(script, null);
     }
