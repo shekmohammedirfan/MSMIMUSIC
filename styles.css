@@ -835,7 +835,7 @@ input:focus-visible {
 .track-header,
 .track-row {
   display: grid;
-  grid-template-columns: 42px minmax(160px, 2fr) 90px 110px 45px 65px;
+  grid-template-columns: 42px minmax(180px, 2fr) 76px 88px 38px 48px 42px minmax(105px, .8fr);
   align-items: center;
   gap: 10px;
 }
@@ -3892,4 +3892,23 @@ body.expanded-player-open { overflow:hidden; }
 }
 @media(prefers-reduced-motion:reduce) {
   .now-disc.disc-playing { animation:none; }
+}
+
+
+/* All Music: full-width, readable track details on desktop and mobile */
+#library-section.all-music-view .track-header,
+#library-section.all-music-view .track-row {
+  grid-template-columns: 42px minmax(180px, 2fr) 76px 88px 38px 48px 42px minmax(105px, .8fr);
+}
+#library-section.all-music-view .track-list { width: 100%; }
+@media (max-width: 760px) {
+  #library-section.all-music-view .track-header,
+  #library-section.all-music-view .track-row {
+    grid-template-columns: 28px minmax(145px, 1fr) 54px 52px 30px 36px 34px;
+    gap: 6px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  #library-section.all-music-view .track-header span:last-child,
+  #library-section.all-music-view .track-row .offline-track-status { display: none; }
 }
