@@ -687,6 +687,11 @@
     button.textContent = audio.paused ? "▶" : "Ⅱ";
     button.title = audio.paused ? "Play" : "Pause";
     button.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
+    const expandedPlay = $("#expanded-play");
+    if (expandedPlay) {
+      expandedPlay.textContent = audio.paused ? "▶" : "Ⅱ";
+      expandedPlay.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
+    }
 
     $("#now-disc")?.classList.toggle("disc-playing", !audio.paused);
   }
