@@ -1185,7 +1185,7 @@
     await refreshOfflineStatus();
     downloadBusy = true;
     let completed = 0, skipped = 0, failed = 0;
-    showLoading("Preparing offline downloads...");
+    setText("#connection-status", `SAVING ${label.toUpperCase()} OFFLINE`);
     try {
       for (let i = 0; i < list.length; i += 3) {
         const batch = list.slice(i, i + 3);
@@ -1212,7 +1212,7 @@
           }
         }));
         renderCurrentView();
-        showLoading(`Downloading ${label}: ${Math.min(i + batch.length, list.length)} / ${list.length}`);
+        setText("#connection-status", `SAVED ${completed + skipped} / ${list.length} · ${label.toUpperCase()}`);
       }
       toast(`Offline save complete: ${completed} downloaded, ${skipped} already saved, ${failed} failed.`);
     } catch (error) {
@@ -1221,7 +1221,7 @@
     } finally {
       downloadingTracks.clear();
       downloadBusy = false;
-      hideLoading();
+      setText("#connection-status", navigator.onLine ? "CONNECTED" : "OFFLINE MODE");
       renderCurrentView();
     }
   }
