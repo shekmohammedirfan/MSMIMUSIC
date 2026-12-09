@@ -40,6 +40,8 @@
   let currentIndex = -1;
   let recentSongPaths = [];
   let currentView = "all";
+  let discoverLayout = "grid";
+  let albumLayout = "grid";
   let currentPlaylist = null;
   let activeQueue = null;
   let currentAlbum = null;
@@ -3106,7 +3108,17 @@
       ? `<div class="album-loading-note">Album details are loading in the background · ${metadataReadCount}/${metadataReadTotal}</div>`
       : "";
 
+    container.classList.toggle("album-layout-list", albumLayout === "list");
+    container.classList.toggle("album-layout-compact", albumLayout === "compact");
     container.innerHTML = `
+      <div class="collection-view-toolbar">
+        <span>${albums.length} albums</span>
+        <div class="view-mode-switch" role="group" aria-label="Album display mode">
+          <button type="button" data-album-layout="grid" class="${albumLayout === "grid" ? "active" : ""}">▦ Grid</button>
+          <button type="button" data-album-layout="list" class="${albumLayout === "list" ? "active" : ""}">☷ List</button>
+          <button type="button" data-album-layout="compact" class="${albumLayout === "compact" ? "active" : ""}">⊞ Compact</button>
+        </div>
+      </div>
       ${loadingNote}
       <div class="msmi-collection-grid">
         ${albums.map((album, i) => {
@@ -3189,7 +3201,7 @@
     const index = tracks.indexOf(track);
     return `<button class="discover-track-card" data-play-index="${index}" type="button">
       <span class="discover-track-art">${track.art ? `<img src="${track.art}" alt="" loading="lazy" decoding="async">` : "♫"}
-        <i>▶</i></span><strong>${escapeHTML(track.name)}</strong><small>${escapeHTML(track.artist || "Unknown Artist")}</small>
+        <i>▶</i></span><span class="discover-track-meta"><strong>${escapeHTML(track.name)}</strong><small>${escapeHTML(track.artist || "Unknown Artist")}</small>${offlineStatusMarkup(track)}</span>
       </button>`;
   }
 
@@ -3208,7 +3220,15 @@
     });
     const genreGroups = [...genres.entries()].sort((a,b) => b[1].length-a[1].length).slice(0,4);
     const albumIndex = album => getAlbums().findIndex(item => item.name === album.name && item.artist === album.artist);
+    container.classList.toggle("discover-list-view", discoverLayout === "list");
     container.innerHTML = `
+      <div class="discover-view-toolbar">
+        <span>DISCOVER YOUR MUSIC</span>
+        <div class="view-mode-switch" role="group" aria-label="Discover display mode">
+          <button type="button" data-discover-layout="grid" class="${discoverLayout === "grid" ? "active" : ""}">▦ Grid</button>
+          <button type="button" data-discover-layout="list" class="${discoverLayout === "list" ? "active" : ""}">☷ List</button>
+        </div>
+      </div>
       <div class="discover-welcome"><span class="eyebrow">YOUR PERSONAL SOUNDTRACK</span><h2>Good music. Great moments.</h2><p>Fresh picks, your recent listening and albums from the MSMI MUSIC library.</p></div>
       ${recent.length ? `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Recently played</h2></div><span>${recent.length} tracks</span></div><div class="discover-track-grid">${recent.slice(0,8).map(track => discoverTrackCard(track,"RECENT")).join("")}</div></section>` : ""}
       <section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">MADE FOR YOUR LIBRARY</span><h2>Quick picks</h2></div><span>Tap to play</span></div><div class="discover-track-grid">${picks.map(track => discoverTrackCard(track)).join("")}</div></section>
@@ -3561,6 +3581,19 @@
         return;
       }
 
+      const discoverLayoutButton = target.closest("[data-discover-layout]");
+      if (discoverLayoutButton) {
+        discoverLayout = discoverLayoutButton.dataset.discoverLayout === "list" ? "list" : "grid";
+        renderDiscover();
+        return;
+      }
+      const albumLayoutButton = target.closest("[data-album-layout]");
+      if (albumLayoutButton) {
+        const mode = albumLayoutButton.dataset.albumLayout;
+        albumLayout = ["grid", "list", "compact"].includes(mode) ? mode : "grid";
+        renderAlbums();
+        return;
+      }
       const discoverView = target.closest("[data-discover-view]");
       if (discoverView) { changeView(discoverView.dataset.discoverView); return; }
 
