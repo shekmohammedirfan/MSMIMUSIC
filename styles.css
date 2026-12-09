@@ -4515,3 +4515,54 @@ body.expanded-player-open { overflow:hidden; }
   .expanded-playlist-cover { flex-basis:36px; width:36px; height:36px; }
   .expanded-playlist-state { font-size:8px; }
 }
+
+
+/* MSMI MUSIC performance pass: keep the full-screen player artwork still
+   and avoid continuous, paint-heavy effects while audio is playing. */
+#expanded-player .expanded-art-wrap,
+#expanded-player .expanded-art-wrap.is-spinning {
+  animation:none !important;
+  transform:none !important;
+  will-change:auto !important;
+}
+#expanded-player .expanded-art,
+#expanded-player .expanded-art img {
+  animation:none !important;
+  transform:none !important;
+}
+.album-vinyl.is-spinning {
+  animation:none !important;
+  will-change:auto !important;
+}
+.track-row.playing {
+  animation:none !important;
+}
+.hero.is-playing .vinyl {
+  animation:none !important;
+  filter:none !important;
+}
+.hero.is-playing .floating-note,
+.hero.is-playing .hero-bottom-glow,
+.hero.is-playing .hero-ring {
+  animation:none !important;
+}
+.hero.is-playing .hero-bottom-glow {
+  opacity:.45;
+}
+.hero.is-playing .hero-ring {
+  opacity:.55;
+}
+@media (max-width:760px) {
+  .expanded-player {
+    background:linear-gradient(160deg,#171027,#090714 72%) !important;
+  }
+  .expanded-art-wrap {
+    box-shadow:0 14px 34px #0008,inset 0 0 0 6px #282036 !important;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  #expanded-player *, .hero *, .track-row.playing {
+    animation:none !important;
+    transition-duration:.01ms !important;
+  }
+}
