@@ -15,6 +15,20 @@
         android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true">
 
+        <receiver
+            android:name=".MusicPlayerWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.msmimusic.player.WIDGET_PLAY" />
+                <action android:name="com.msmimusic.player.WIDGET_PREVIOUS" />
+                <action android:name="com.msmimusic.player.WIDGET_NEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/music_player_widget_info" />
+        </receiver>
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
