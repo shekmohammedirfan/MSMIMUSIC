@@ -51,7 +51,7 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final String HOME_URL = "https://msmi-music.vercel.app/index.html";
     private static final String WEBSITE_HOST = "msmi-music.vercel.app";
-    private static final String APP_VERSION = "1.3.2";
+    private static final String APP_VERSION = "2.1.0";
 
     // Local fallback used only if the website's SVG logo cannot be loaded.
     private static final String FALLBACK_LOGO_SVG =
@@ -106,8 +106,8 @@ public class MainActivity extends Activity {
         offlinePanel = findViewById(R.id.offline_panel);
         offlineMessage = findViewById(R.id.offline_message);
 
-        // Keep website, player, logo and song catalog files inside the APK.
-        // Supabase and streamed audio remain online services.
+        // Load the login-free Discover web player from this APK's bundled assets.
+        // Music and lyrics are streamed from their public online sources.
         assetLoader = new WebViewAssetLoader.Builder()
                 .setDomain(WEBSITE_HOST)
                 .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -132,8 +132,8 @@ public class MainActivity extends Activity {
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setDefaultTextEncodingName("UTF-8");
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        // User taps Play in the player; keep network streaming on WebView's
-        // native media pipeline instead of a JavaScript AudioContext.
+        // The bundled page uses the WebView media element for streaming and a
+        // WebAudio EQ/analyser graph for studio clarity and the live spectrum.
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setUserAgentString(settings.getUserAgentString() + " MSMIMUSICAndroid/" + APP_VERSION);
         settings.setSupportMultipleWindows(false);
