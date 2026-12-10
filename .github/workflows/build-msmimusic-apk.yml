@@ -7,7 +7,6 @@ on:
     paths:
       - "APP/android/**"
       - "app.js"
-      - "auth.js"
       - "config.js"
       - "index.html"
       - "styles.css"
@@ -40,7 +39,6 @@ jobs:
             APP/android
             APP/MSMIMUSIC.apk
             app.js
-            auth.js
             config.js
             index.html
             styles.css
@@ -73,14 +71,13 @@ jobs:
       - name: Validate JavaScript syntax
         run: |
           node --check app.js
-          node --check auth.js
           node --check config.js
           node --check app-download.js
 
       - name: Bundle the MSMI MUSIC website into the APK
         run: |
           mkdir -p APP/android/app/src/main/assets
-          cp index.html styles.css config.js auth.js app.js app-download.js msmi-logo.svg music-library.json APP/android/app/src/main/assets/
+          cp index.html styles.css config.js app.js app-download.js msmi-logo.svg music-library.json APP/android/app/src/main/assets/
           ls -lh APP/android/app/src/main/assets/
 
       - name: Build debug APK
