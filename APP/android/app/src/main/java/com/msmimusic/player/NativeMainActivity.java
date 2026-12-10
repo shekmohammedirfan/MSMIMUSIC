@@ -150,6 +150,10 @@ public final class NativeMainActivity extends Activity {
                     @Override public void onIsPlayingChanged(boolean isPlaying) {
                         updatePlayerBar();
                     }
+                    @Override public void onPlaybackStateChanged(int playbackState) {
+                        updatePlayerBar();
+                        if (playbackState == Player.STATE_ENDED) playRelatedSong();
+                    }
                 });
                 updatePlayerBar();
             } catch (Exception error) {
@@ -256,8 +260,11 @@ public final class NativeMainActivity extends Activity {
                 writeEncryptedSession(session);
                 remoteVerified = true;
                 offlineMode = false;
-                runOnUiThread(() -> setConnection("CONNECTED · SYNCING MUSIC"));
-                syncLibrary();
+                runOnUiThread(() -> {
+                    showHome();
+                    setConnection("CONNECTED · SYNCING MUSIC");
+                    syncLibrary();
+                });
             } catch (AccountBlockedException blocked) {
                 clearSession();
                 runOnUiThread(() -> { showLogin(); toast(blocked.getMessage()); });
@@ -871,6 +878,37 @@ public final class NativeMainActivity extends Activity {
         mediaController.prepare();
         mediaController.play();
         updatePlayerBar();
+    }
+
+    private final Set<String> relatedHistory = new HashSet<>();
+
+    private void playRelatedSong() {
+        if (mediaController == null || songs.size() < 2) return;
+        MediaItem current = mediaController.getCurrentMediaItem();
+        String title = current == null || current.mediaMetadata.title == null
+                ? "" : current.mediaMetadata.title.toString();
+        String movie = current == null || current.mediaMetadata.albumTitle == null
+                ? "" : current.mediaMetadata.albumTitle.toString();
+        ArrayList<Song> candidates = new ArrayList<>();
+        for (Song song : songs) {
+            if (song.title.equals(title) || relatedHistory.contains(song.path)) continue;
+            if (!movie.isEmpty() && !movie.equals("Unassigned") && movie.equalsIgnoreCase(song.movie)) {
+                candidates.add(song);
+            }
+        }
+        if (candidates.isEmpty()) {
+            for (Song song : songs) {
+                if (!song.title.equals(title) && !relatedHistory.contains(song.path)) candidates.add(song);
+            }
+        }
+        if (candidates.isEmpty()) {
+            relatedHistory.clear();
+            for (Song song : songs) if (!song.title.equals(title)) candidates.add(song);
+        }
+        if (candidates.isEmpty()) return;
+        Song next = candidates.get((int) (Math.random() * candidates.size()));
+        relatedHistory.add(next.path);
+        playSongs(Collections.singletonList(next), false);
     }
 
     private void updatePlayerBar() {
