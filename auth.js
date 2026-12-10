@@ -26,7 +26,8 @@
     window.MSMI_PROFILE = {
       id: cachedProfile.id,
       username: cachedProfile.username,
-      role: cachedProfile.role === "admin" ? "admin" : "user",
+      // Admin privileges require a live server-side approval check.
+      role: "user",
       status: "approved"
     };
     document.querySelector(".app-shell")?.classList.remove("hidden");
