@@ -8,7 +8,7 @@
   <meta name="description" content="MSMI MUSIC - Your personal music universe.">
   <title>MSMI MUSIC | Your Sound. Your World.</title>
 
-  <link rel="stylesheet" href="styles.css?v=discover-single-screen-fast-v17">
+  <link rel="stylesheet" href="styles.css?v=discover-vinyl-spectrum-lyrics-v18">
   <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="icon" href="/msmi-logo.svg" type="image/svg+xml">
@@ -47,6 +47,22 @@
       </header>
 
 
+
+      <section class="now-playing-stage" id="msmi-now-playing-stage" aria-label="Now playing visualizer">
+        <div class="stage-vinyl-wrap">
+          <div class="stage-vinyl" id="stage-vinyl">
+            <div class="stage-vinyl-grooves"></div>
+            <div class="stage-vinyl-cover" id="stage-vinyl-cover"><span>MSMI</span></div>
+          </div>
+        </div>
+        <div class="stage-copy">
+          <span class="stage-eyebrow"><i></i> MSMI MUSIC · LIVE SESSION</span>
+          <strong id="stage-song-title">Your music, in motion.</strong>
+          <span id="stage-song-meta">Choose a song to begin</span>
+          <small>STUDIO CLARITY · ORIGINAL SOURCE</small>
+        </div>
+        <div class="msmi-spectrum" id="msmi-spectrum" aria-hidden="true"></div>
+      </section>
 
       <section class="app-download-section" id="app-download-section" aria-label="Download MSMIMUSIC player app">
         <div class="app-download-card">
@@ -112,7 +128,7 @@
   <audio id="audio-player" preload="none"></audio>
 
   <div class="player-bar">
-    <div class="player-lyrics-strip" aria-live="polite"><span class="player-lyrics-label">LYRICS</span><span id="player-lyrics-line">Play a song to find synchronized lyrics</span></div>
+    <div class="player-lyrics-strip" aria-live="polite"><span class="player-lyrics-label">LYRICS</span><span id="player-lyrics-source" class="player-lyrics-source">READY</span><span id="player-lyrics-line">Play a song to search for synchronized lyrics</span></div>
     <div class="now-playing">
       <div class="mini-cover" id="mini-cover">♫</div>
 
@@ -167,6 +183,6 @@
       });
     }
   </script>
-  <script src="app.js?v=discover-single-screen-fast-v17"></script>
+  <script src="app.js?v=discover-vinyl-spectrum-lyrics-v18"></script>
 </body>
 </html>
