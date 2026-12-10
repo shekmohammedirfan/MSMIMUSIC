@@ -715,16 +715,38 @@
 
       if (forceRemote || !files.length) {
         try {
-          const response = await fetch(api, { cache: "no-store" });
-          if (!response.ok) throw new Error(`GitHub API ${response.status}`);
-          const data = await response.json();
-          files = (data.tree || []).filter(item => {
-            if (item.type !== "blob" || !item.path.startsWith(prefix)) return false;
-            return extensions.includes(item.path.split(".").pop().toLowerCase());
+          const folderPath = String(folder || "").replace(/^\\/+|\\/+$/g, "");
+          const folderUrl = "https://api.github.com/repos/" + owner + "/" + repo +
+            "/contents/" + folderPath.split("/").map(encodeURIComponent).join("/") +
+            "?ref=" + encodeURIComponent(branch);
+          const folderResponse = await fetch(folderUrl, {
+            cache: "no-store",
+            headers: { Accept: "application/vnd.github+json" }
           });
-        } catch (error) {
-          treeError = error;
-          console.warn("GitHub tree API unavailable; trying the music manifest.", error);
+          if (!folderResponse.ok) throw new Error("GitHub folder API " + folderResponse.status);
+          const folderEntries = await folderResponse.json();
+          files = (Array.isArray(folderEntries) ? folderEntries : [])
+            .filter(item => item.type === "file" && item.path &&
+              extensions.includes(item.path.split(".").pop().toLowerCase()))
+            .map(item => ({ path: item.path, size: Number(item.size || 0), sha: item.sha || "" }));
+          // If the folder contains nested directories, the recursive tree fallback
+          // keeps those files discoverable too.
+          if (!files.length) throw new Error("No audio files found at the music folder root.");
+        } catch (folderError) {
+          treeError = folderError;
+          console.warn("GitHub folder listing unavailable; trying the recursive tree.", folderError);
+          try {
+            const response = await fetch(api, { cache: "no-store" });
+            if (!response.ok) throw new Error("GitHub API " + response.status);
+            const data = await response.json();
+            files = (data.tree || []).filter(item => {
+              if (item.type !== "blob" || !item.path.startsWith(prefix)) return false;
+              return extensions.includes(item.path.split(".").pop().toLowerCase());
+            });
+          } catch (error) {
+            treeError = error;
+            console.warn("GitHub tree API unavailable; trying the music manifest.", error);
+          }
         }
       }
 
@@ -860,8 +882,8 @@
   }
 
   async function refreshLibraryInBackground(force) {
-    if (backgroundRefreshBusy || scanning || !navigator.onLine || !supabase) return;
-    if (!force && Date.now() - lastBackgroundRefreshAt < 290000) return;
+    if (backgroundRefreshBusy || scanning || !navigator.onLine) return;
+    if (!force && Date.now() - lastBackgroundRefreshAt < 120000) return;
     backgroundRefreshBusy = true;
     lastBackgroundRefreshAt = Date.now();
     try {
@@ -931,7 +953,7 @@
   function startBackgroundLibraryRefresh() {
     window.setInterval(() => {
       if (!document.hidden) refreshLibraryInBackground(false);
-    }, 300000);
+    }, 180000);
     window.addEventListener("focus", () => refreshLibraryInBackground(false));
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) refreshLibraryInBackground(false);
@@ -4381,7 +4403,7 @@
     setText("#msmi-user-label",
       `${profile.username}${isAdmin ? " · ADMIN" : ""}`);
 
-    scanLibrary();
+    scanLibrary().finally(() => refreshLibraryInBackground(true));
     startBackgroundLibraryRefresh();
 
     console.log("MSMI MUSIC started:", {
