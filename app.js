@@ -2054,7 +2054,9 @@
         if (!match) return null;
         return { time: Number(match[1]) * 60 + Number(match[2]) + Number("0." + (match[3] || "0")), text: match[4].trim() };
       }).filter(item => item && item.text).sort((x,y) => x.time-y.time);
-      if (!activeLyrics.length) { if (line) line.textContent = record.plainLyrics ? "Lyrics available · not synchronized" : "Synchronized lyrics unavailable"; return; }
+      const unsupportedLanguage = activeLyrics.some(item => /[^\\u0000-\\u024F\\u0B80-\\u0BFF\\u2000-\\u206F\\u20A0-\\u20CF]/u.test(item.text));
+      if (unsupportedLanguage) activeLyrics = [];
+      if (!activeLyrics.length) { if (line) line.textContent = record.plainLyrics ? "Lyrics unavailable in Tamil/English sync format" : "Synchronized lyrics unavailable"; return; }
       updateSynchronizedLyric();
     } catch (error) {
       if (lyricsTrackPath === track.path && line) line.textContent = "Lyrics not available for this song";
@@ -3871,6 +3873,18 @@
     container.insertBefore(intro, container.firstChild);
   }
 
+  function renderArtistDetail(artist) {
+    if (!artist) return;
+    renderTracks(artist.tracks);
+    const container = $("#track-list");
+    if (!container) return;
+    const intro = document.createElement("section");
+    intro.className = "album-detail-intro artist-detail-intro";
+    intro.innerHTML = '<button type="button" class="detail-back-button" data-back-view aria-label="Go back">← BACK</button>' +
+      '<div class="album-detail-copy"><span class="eyebrow">ARTIST</span><h2>' + escapeHTML(artist.name) + '</h2><p>' + artist.tracks.length + ' songs</p></div>';
+    container.insertBefore(intro, container.firstChild);
+  }
+
   function renderCurrentView() {
     if (currentView === "all") return renderDiscover();
     if (currentView === "all-music") {
@@ -3899,7 +3913,7 @@
     }
 
     if (currentView === "artist-detail" && currentArtist) {
-      return renderTracks(currentArtist.tracks);
+      return renderArtistDetail(currentArtist);
     }
 
     if (currentView === "search") return;
@@ -4333,6 +4347,7 @@
         const albumIndex = Number(recentAlbumCard.dataset.openSongAlbum);
         const albums = getAlbums();
         if (Number.isInteger(albumIndex) && albumIndex >= 0 && albums[albumIndex]) {
+          viewHistory.push(currentView);
           currentAlbum = albums[albumIndex];
           currentView = "album-detail";
           setPlaybackQueue(currentAlbum.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
@@ -4361,12 +4376,13 @@
 
       const artistButton = target.closest("[data-artist-index]");
       if (artistButton) {
+        viewHistory.push(currentView);
         currentArtist = getArtists()[Number(artistButton.dataset.artistIndex)];
         currentView = "artist-detail";
         setPlaybackQueue(currentArtist.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
           { type: "artist", name: currentArtist.name });
         setText("#view-title", currentArtist.name);
-        renderTracks(currentArtist.tracks);
+        renderArtistDetail(currentArtist);
         return;
       }
 
