@@ -855,7 +855,7 @@
       uploadedRows.forEach(row => tracks.push(uploadedSongToTrack(row)));
       // Apply locally cached published movie groups before the first render;
       // refresh from Supabase after the cached library is already visible.
-      await loadAlbumGroupMappings(tracks);
+      const albumGroupsReady = loadAlbumGroupMappings(tracks);
 
       restorePlaybackState();
       renderTracks(tracks);
@@ -902,6 +902,7 @@
           console.warn("Album metadata reader could not be loaded.");
         }
       }
+      await albumGroupsReady;
       metadataReadTotal = 0;
       updateCounts();
       renderCurrentView();
@@ -1452,7 +1453,8 @@
             ${cover(track)}
             <div class="track-name">
               <strong>${escapeHTML(track.name)}</strong>
-              <small>${escapeHTML(track.artist)} · ${escapeHTML(track.album)}</small>
+              <small>${escapeHTML(track.artist || "Unknown Artist")}</small>
+              <small class="track-movie-name">MOVIE · ${escapeHTML(track.movieTitle || track.album || "Unassigned")}</small>
             </div>
           </div>
 
@@ -1467,6 +1469,11 @@
           <button class="track-duration" data-play="${index}">▶</button>
           <button class="song-more" data-song-menu="${index}" title="More options">•••</button>
           ${offlineStatusMarkup(track)}
+          ${offlineDownloadedPaths.has(track.path)
+            ? '<span class="track-save-button is-saved" title="Saved on this device">✓ SAVED</span>'
+            : downloadingTracks.has(track.path)
+              ? '<span class="track-save-button is-saving">SAVING</span>'
+              : `<button type="button" class="track-save-button" data-save-track="${index}">⇩ SAVE</button>`}
         </div>
       `;
     }).join("");
@@ -3687,7 +3694,7 @@
     }
 
     if (currentView === "album-detail" && currentAlbum) {
-      return renderTracks(currentAlbum.tracks);
+      return renderAlbumDetail(currentAlbum);
     }
 
     if (currentView === "artist-detail" && currentArtist) {
