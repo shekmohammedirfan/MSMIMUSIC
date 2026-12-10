@@ -5141,3 +5141,5 @@ body.expanded-player-open { overflow:hidden; }
   .stage-vinyl.is-spinning,.album-card-playing,.now-playing-stage.is-playing .spectrum-bar { animation:none!important; }
   .discover-album-card,.discover-song-row { transition:none!important; }
 }
+
+.now-playing-stage.has-audio-analysis.is-playing .spectrum-bar { animation:none; }
