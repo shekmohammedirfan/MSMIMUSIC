@@ -4566,3 +4566,89 @@ body.expanded-player-open { overflow:hidden; }
     transition-duration:.01ms !important;
   }
 }
+
+
+/* MSMI MUSIC — album-first Discover and movie album pages */
+.discover-album-first { display:block; }
+.album-first-toolbar {
+  display:flex; align-items:flex-end; justify-content:space-between;
+  gap:18px; padding:22px 0 8px;
+}
+.album-first-toolbar h2 { margin:5px 0 6px; color:#fff; font-size:clamp(24px,3vw,34px); }
+.album-first-toolbar p { margin:0; color:#a9a0b1; font-size:12px; line-height:1.6; }
+.discover-total-count { color:#ffad61; font-size:12px; font-weight:800; white-space:nowrap; }
+.album-first-grid { grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); }
+.album-first-card { padding:12px; text-align:left; background:#111014; border:1px solid #ffffff12; }
+.album-first-card:hover { border-color:#ff963f99; background:#21160f; }
+.album-first-card .discover-album-art {
+  position:relative; aspect-ratio:1; border-radius:12px; background:#211812;
+}
+.discover-album-fallback { display:grid; place-items:center; width:100%; height:100%; color:#ff9a42; }
+.album-card-playing {
+  position:absolute; left:8px; top:8px; padding:5px 7px; border-radius:5px;
+  background:#ff8a25; color:#160c05; font-size:8px; font-style:normal; font-weight:900;
+}
+.album-card-meta { display:block; margin-top:8px; color:#ffb16a; font-size:9px; font-weight:800; letter-spacing:.4px; }
+.track-movie-name { color:#ffad61 !important; font-size:9px !important; letter-spacing:.35px; }
+.track-offline-actions { display:flex; min-width:0; align-items:center; justify-content:flex-start; gap:7px; flex-wrap:wrap; }
+.track-save-button {
+  display:inline-flex; align-items:center; justify-content:center; min-height:27px;
+  padding:4px 8px; border:1px solid #ff963f66; border-radius:7px;
+  background:#ff963f12; color:#ffb16a; font-size:9px; font-weight:900; white-space:nowrap;
+  cursor:pointer;
+}
+.track-save-button.is-saved { border-color:#36c98b55; background:#36c98b12; color:#65e4ad; cursor:default; }
+.track-save-button.is-saving { color:#ffce8d; cursor:default; }
+.album-detail-intro {
+  display:flex; align-items:center; gap:22px; margin:4px 0 24px; padding:20px;
+  border:1px solid #ffffff12; border-radius:18px;
+  background:linear-gradient(115deg,#24170f,#111014 65%);
+}
+.album-detail-cover {
+  flex:0 0 150px; width:150px; aspect-ratio:1; overflow:hidden; display:grid;
+  place-items:center; border-radius:13px; background:#25180f; color:#ff9a42; font-size:44px;
+}
+.album-detail-cover img { width:100%; height:100%; object-fit:cover; }
+.album-detail-copy h2 { margin:6px 0; color:#fff; font-size:clamp(24px,4vw,38px); }
+.album-detail-copy p,.album-detail-copy small { color:#b9adbd; }
+.album-detail-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+.album-detail-actions .text-button { color:#ffab62; }
+.admin-album-group-panel {
+  margin:24px 0; padding:22px; border:1px solid #ff963f35; border-radius:17px;
+  background:linear-gradient(145deg,#1e1712,#100f13);
+}
+.admin-album-group-panel h3 { margin:6px 0; color:#fff; font-size:21px; }
+.admin-album-group-panel > p { color:#b9adbd; font-size:12px; line-height:1.6; }
+.admin-publish-toggle { display:flex; align-items:center; gap:9px; margin:15px 0; color:#ffbd80; font-size:11px; font-weight:800; }
+.admin-publish-toggle input,.admin-group-track-row input { accent-color:#ff8a25; }
+.admin-group-selection-head,.admin-group-selection-actions {
+  display:flex; align-items:center; justify-content:space-between; gap:12px; margin:14px 0 9px;
+}
+.admin-group-selection-head strong { color:#fff; }
+.admin-group-selection-head span { color:#ffb16a; font-size:11px; }
+#admin-album-group-search { width:100%; margin:8px 0; }
+.admin-group-selection-actions button { color:#ffad61; }
+.admin-group-track-list {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:7px;
+  max-height:340px; overflow:auto; padding:6px; border:1px solid #ffffff12; border-radius:12px;
+  background:#09090b;
+}
+.admin-group-track-row {
+  min-width:0; display:flex; align-items:center; gap:9px; padding:9px;
+  border:1px solid #ffffff0d; border-radius:9px; cursor:pointer;
+}
+.admin-group-track-row:hover { border-color:#ff963f55; background:#ff963f0b; }
+.admin-group-track-copy { min-width:0; flex:1; }
+.admin-group-track-copy strong,.admin-group-track-copy small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.admin-group-track-copy strong { color:#f5edf2; font-size:11px; }
+.admin-group-track-copy small { margin-top:3px; color:#a89bab; font-size:9px; }
+.admin-group-track-status { color:#a99cb0; font-size:8px; font-weight:900; white-space:nowrap; }
+@media(max-width:650px) {
+  .album-first-toolbar { align-items:flex-start; flex-direction:column; }
+  .album-first-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .album-detail-intro { align-items:flex-start; gap:14px; padding:13px; }
+  .album-detail-cover { flex-basis:108px; width:108px; }
+  .album-detail-copy h2 { font-size:22px; }
+  .track-offline-actions { flex-direction:column; align-items:flex-start; }
+  .admin-album-group-panel { padding:14px; }
+}
