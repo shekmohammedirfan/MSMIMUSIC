@@ -304,6 +304,22 @@ public final class NativeMainActivity extends Activity {
             syncLibrary();
         });
         header.addView(sync);
+        if (remoteVerified && "admin".equals(session == null ? "" : session.optString("role"))) {
+            Button admin = button("ADMIN", false);
+            admin.setOnClickListener(v -> renderAdminAlbumBuilder());
+            header.addView(admin);
+        }
+        Button logout = button("EXIT", false);
+        logout.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setMessage("Sign out of this device?")
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("SIGN OUT", (dialog, which) -> {
+                    clearSession();
+                    songs.clear();
+                    albums.clear();
+                    showLogin();
+                }).show());
+        header.addView(logout);
         page.addView(header);
 
         LinearLayout tabs = row();
@@ -353,6 +369,131 @@ public final class NativeMainActivity extends Activity {
             else renderSearch();
         });
         return b;
+    }
+
+    private void renderAdminAlbumBuilder() {
+        if (!remoteVerified || session == null || !"admin".equals(session.optString("role"))) {
+            toast("Admin access needs an online profile check.");
+            return;
+        }
+        currentScreen = "admin";
+        selectedPaths.clear();
+        pageContent.removeAllViews();
+        Button back = button("← DISCOVER", false);
+        back.setOnClickListener(v -> renderDiscover());
+        pageContent.addView(back);
+        pageContent.addView(text("ADMIN MUSIC STUDIO", 10, ORANGE, true));
+        pageContent.addView(text("Publish movie albums", 24, WHITE, true));
+        pageContent.addView(text("Choose songs from GitHub, assign the movie title and publish one album group to all users.", 12, MUTED, false));
+        EditText movie = edit("Movie / album title", InputType.TYPE_CLASS_TEXT);
+        EditText artist = edit("Artist (optional)", InputType.TYPE_CLASS_TEXT);
+        EditText artwork = edit("Artwork URL (optional)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        pageContent.addView(movie); pageContent.addView(artist); pageContent.addView(artwork);
+        CheckBox publish = new CheckBox(this);
+        publish.setText("Publish this album in Discover");
+        publish.setTextColor(WHITE);
+        publish.setChecked(true);
+        publish.setButtonTintList(android.content.res.ColorStateList.valueOf(ORANGE));
+        pageContent.addView(publish);
+        EditText search = edit("Filter songs by title, movie or artist", InputType.TYPE_CLASS_TEXT);
+        pageContent.addView(search);
+        LinearLayout list = column();
+        pageContent.addView(list);
+        Runnable populate = () -> {
+            list.removeAllViews();
+            String term = search.getText().toString().trim().toLowerCase();
+            for (Song song : songs) {
+                String searchable = (song.title + " " + song.movie + " " + song.artist).toLowerCase();
+                if (!searchable.contains(term)) continue;
+                CheckBox choice = new CheckBox(this);
+                choice.setText(song.title + "  ·  " + song.movie);
+                choice.setTextColor(WHITE);
+                choice.setTextSize(11);
+                choice.setButtonTintList(android.content.res.ColorStateList.valueOf(ORANGE));
+                choice.setChecked(selectedPaths.contains(song.path));
+                choice.setOnCheckedChangeListener((button, checked) -> {
+                    if (checked) selectedPaths.add(song.path); else selectedPaths.remove(song.path);
+                });
+                list.addView(choice);
+            }
+        };
+        populate.run();
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { populate.run(); }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+        LinearLayout selectActions = row();
+        Button selectAll = button("SELECT ALL", false);
+        selectAll.setOnClickListener(v -> {
+            String term = search.getText().toString().trim().toLowerCase();
+            for (Song song : songs) {
+                if ((song.title + " " + song.movie + " " + song.artist).toLowerCase().contains(term)) {
+                    selectedPaths.add(song.path);
+                }
+            }
+            populate.run();
+        });
+        Button clear = button("CLEAR", false);
+        clear.setOnClickListener(v -> { selectedPaths.clear(); populate.run(); });
+        selectActions.addView(selectAll, new LinearLayout.LayoutParams(0, -2, 1));
+        selectActions.addView(clear, new LinearLayout.LayoutParams(0, -2, 1));
+        pageContent.addView(selectActions);
+        Button save = button("SAVE & PUBLISH ALBUM GROUP", true);
+        save.setOnClickListener(v -> publishNativeAlbum(movie.getText().toString().trim(),
+                artist.getText().toString().trim(), artwork.getText().toString().trim(), publish.isChecked(), save));
+        pageContent.addView(save);
+    }
+
+    private void publishNativeAlbum(String movie, String artist, String artwork, boolean published, Button button) {
+        if (movie.isEmpty() || selectedPaths.isEmpty()) {
+            toast("Enter a movie name and select at least one song.");
+            return;
+        }
+        JSONArray rows = new JSONArray();
+        for (Song song : songs) {
+            if (!selectedPaths.contains(song.path)) continue;
+            JSONObject row = new JSONObject();
+            try {
+                row.put("song_path", song.path);
+                row.put("movie_title", movie);
+                row.put("album_title", movie);
+                row.put("artist", artist.isEmpty() ? "Various Artists" : artist);
+                row.put("artwork_url", artwork.isEmpty() ? JSONObject.NULL : artwork);
+                row.put("published", published);
+                row.put("updated_by", session.optString("id"));
+                rows.put(row);
+            } catch (Exception ignored) {}
+        }
+        button.setEnabled(false);
+        button.setText("PUBLISHING…");
+        io.execute(() -> {
+            try {
+                request(SUPABASE + "/rest/v1/music_album_groups?on_conflict=song_path",
+                        "POST", rows.toString(), session.optString("access_token"), true);
+                for (Song song : songs) {
+                    if (!selectedPaths.contains(song.path)) continue;
+                    song.movie = movie;
+                    if (!artist.isEmpty()) song.artist = artist;
+                    if (!artwork.isEmpty()) song.art = artwork;
+                }
+                selectedPaths.clear();
+                saveCatalog();
+                buildAlbums();
+                runOnUiThread(() -> {
+                    button.setEnabled(true);
+                    button.setText("SAVE & PUBLISH ALBUM GROUP");
+                    renderDiscover();
+                    toast("Movie album published for all signed-in users.");
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    button.setEnabled(true);
+                    button.setText("SAVE & PUBLISH ALBUM GROUP");
+                    toast("Album publish failed: " + error.getMessage());
+                });
+            }
+        });
     }
 
     private void renderDiscover() {
@@ -975,6 +1116,7 @@ public final class NativeMainActivity extends Activity {
         if (supabase) {
             conn.setRequestProperty("apikey", SUPABASE_KEY);
             conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("Prefer", "resolution=merge-duplicates,return=representation");
         } else {
             conn.setRequestProperty("Accept", "application/vnd.github+json");
             conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
