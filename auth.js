@@ -20,15 +20,37 @@
 
   const config = window.MSMI_CONFIG || {};
 
-  if (!window.supabase || !window.supabase.createClient) {
-    console.error("Supabase library is not loaded.");
-    alert("Supabase connection is unavailable. Please refresh.");
-    return;
+  function launchVerifiedOfflineSession(cachedProfile) {
+    // Local offline mode is for previously approved users and downloaded music only.
+    window.MSMI_SUPABASE = null;
+    window.MSMI_PROFILE = {
+      id: cachedProfile.id,
+      username: cachedProfile.username,
+      role: cachedProfile.role === "admin" ? "admin" : "user",
+      status: "approved"
+    };
+    document.querySelector(".app-shell")?.classList.remove("hidden");
+    document.querySelector(".player-bar")?.classList.remove("hidden");
+    document.querySelector("#audio-player")?.classList.remove("hidden");
+    const script = document.createElement("script");
+    script.src = "app.js";
+    script.dataset.msmiPlayer = "true";
+    script.onload = () => console.info("MSMI MUSIC opened using its last verified local profile.");
+    script.onerror = () => console.error("Offline player files are not available on this device.");
+    document.body.appendChild(script);
   }
 
-  if (!config.supabaseUrl || !config.supabaseKey) {
-    console.error("Supabase configuration is missing.");
-    alert("MSMI MUSIC configuration is incomplete.");
+  let cachedOfflineProfile = null;
+  try { cachedOfflineProfile = JSON.parse(localStorage.getItem("msmi-last-approved-profile") || "null"); } catch {}
+
+  if (!window.supabase || !window.supabase.createClient || !config.supabaseUrl || !config.supabaseKey) {
+    if (!navigator.onLine && cachedOfflineProfile?.id && cachedOfflineProfile?.username &&
+        cachedOfflineProfile?.status === "approved") {
+      launchVerifiedOfflineSession(cachedOfflineProfile);
+      return;
+    }
+    console.error("Supabase authentication service is unavailable.");
+    alert("MSMI MUSIC sign-in needs an internet connection. Previously verified offline access is available after your first successful login.");
     return;
   }
 
@@ -642,6 +664,7 @@
     ["msmi-username", "msmi-role", "msmi-user-id"].forEach(key =>
       sessionStorage.removeItem(key)
     );
+    localStorage.removeItem("msmi-last-approved-profile");
     window.MSMI_PROFILE = null;
     window.location.replace(window.location.pathname);
   };
