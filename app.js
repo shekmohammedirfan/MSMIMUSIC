@@ -62,6 +62,7 @@
   let audioFilters = null;
   let audioPreset = "balanced";
   const selectedTracks = new Set();
+  const relatedHistory = new Set();
   let multiSelectMode = false;
   let downloadBusy = false;
   const offlineObjectURLs = new Map();
@@ -946,12 +947,13 @@
 
     tracks.forEach(track => {
       const name = track.album || "Unknown Album";
-      const key = name.trim().toLowerCase();
+      const artistName = track.artist || "Unknown Artist";
+      const key = `${name.trim().toLowerCase()}::${artistName.trim().toLowerCase()}`;
 
       if (!map.has(key)) {
         map.set(key, {
           name,
-          artist: track.artist,
+          artist: artistName,
           year: track.year,
           art: track.art,
           tracks: []
@@ -970,9 +972,15 @@
       }
     });
 
-    return [...map.values()].sort((a, b) =>
-      a.name.localeCompare(b.name)
-    );
+    return [...map.values()].map(album => {
+      album.tracks.sort((a, b) => {
+        const left = Number.parseInt(String(a.trackNumber || "").split("/")[0], 10);
+        const right = Number.parseInt(String(b.trackNumber || "").split("/")[0], 10);
+        if (Number.isFinite(left) && Number.isFinite(right) && left !== right) return left - right;
+        return a.name.localeCompare(b.name);
+      });
+      return album;
+    }).sort((a, b) => a.name.localeCompare(b.name) || a.artist.localeCompare(b.artist));
   }
 
   function getArtists() {
@@ -1754,7 +1762,36 @@
     setText("#selected-song-count", String(selectedTracks.size));
     const button = $("#create-selected-playlist");
     if (button) button.disabled = selectedTracks.size === 0;
+    ["#select-all-tracks", "#select-random-tracks", "#clear-selected-tracks", "#play-selected-tracks"]
+      .forEach(selector => { const control = $(selector); if (control) control.disabled = !selectedTracks.size && selector !== "#select-random-tracks" && selector !== "#select-all-tracks"; });
     $("#multi-select-toggle")?.classList.toggle("active", multiSelectMode);
+  }
+
+  function selectAllTracks() {
+    multiSelectMode = true; selectedTracks.clear();
+    tracks.forEach((track, index) => selectedTracks.add(index));
+    updateSelectionToolbar(); renderCurrentView();
+  }
+
+  function selectRandomTracks(count = 10) {
+    multiSelectMode = true; selectedTracks.clear();
+    const indexes = tracks.map((track, index) => index);
+    for (let i = indexes.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1)); [indexes[i], indexes[j]] = [indexes[j], indexes[i]];
+    }
+    indexes.slice(0, Math.min(count, indexes.length)).forEach(index => selectedTracks.add(index));
+    updateSelectionToolbar(); renderCurrentView(); toast(`${selectedTracks.size} random songs selected.`);
+  }
+
+  function clearSelectedTracks() {
+    selectedTracks.clear(); updateSelectionToolbar(); renderCurrentView();
+  }
+
+  function playSelectedTracks() {
+    const indexes = [...selectedTracks].filter(index => tracks[index]).sort((a, b) => a - b);
+    if (!indexes.length) { toast("Select songs first."); return; }
+    setPlaybackQueue(indexes, { type: "selection", name: "Selected songs" });
+    playTrack(indexes[0]);
   }
 
   async function createPlaylistFromSelected() {
@@ -2118,25 +2155,47 @@
     } else toast("No matching album or playlist was found for this song.");
   }
 
+  function chooseRelatedTrack(currentTrack, queue) {
+    if (!currentTrack || tracks.length < 2) return -1;
+    if (relatedHistory.size >= tracks.length - 1) relatedHistory.clear();
+    const queued = new Set(queue);
+    let candidates = tracks.map((track, index) => ({ track, index }))
+      .filter(item => item.index !== currentIndex && !relatedHistory.has(item.track.path) && !queued.has(item.index));
+    if (!candidates.length) candidates = tracks.map((track, index) => ({ track, index }))
+      .filter(item => item.index !== currentIndex && !relatedHistory.has(item.track.path));
+    if (!candidates.length) return -1;
+    const artist = String(currentTrack.artist || "").trim().toLowerCase();
+    const album = String(currentTrack.album || "").trim().toLowerCase();
+    const genre = String(currentTrack.genre || "").trim().toLowerCase();
+    const scored = candidates.map(item => ({ ...item, score:
+      (album && String(item.track.album || "").trim().toLowerCase() === album ? 5 : 0) +
+      (artist && String(item.track.artist || "").trim().toLowerCase() === artist ? 3 : 0) +
+      (genre && String(item.track.genre || "").trim().toLowerCase() === genre ? 2 : 0)
+    }));
+    const bestScore = Math.max(...scored.map(item => item.score));
+    const pool = bestScore > 0 ? scored.filter(item => item.score === bestScore) : scored;
+    return pool[Math.floor(Math.random() * pool.length)].index;
+  }
+
   function nextTrack() {
     const queue = queueIndexes();
     if (!queue.length) return;
-
-    if (repeat === 2 && currentIndex >= 0) {
-      playTrack(currentIndex);
-      return;
-    }
-
+    if (repeat === 2 && currentIndex >= 0) { playTrack(currentIndex); return; }
     const position = queue.indexOf(currentIndex);
-    let nextPosition = shuffle
-      ? Math.floor(Math.random() * queue.length)
-      : position + 1;
-
+    let nextPosition = shuffle ? Math.floor(Math.random() * queue.length) : position + 1;
     if (nextPosition >= queue.length) {
       if (repeat === 1) nextPosition = 0;
-      else return;
+      else {
+        const currentTrack = tracks[currentIndex];
+        const relatedIndex = chooseRelatedTrack(currentTrack, queue);
+        if (relatedIndex >= 0) {
+          relatedHistory.add(currentTrack?.path);
+          setPlaybackQueue([...queue, relatedIndex], { type: "related", name: `Related to ${currentTrack?.name || "your song"}` });
+          playTrack(relatedIndex);
+        }
+        return;
+      }
     }
-
     playTrack(queue[nextPosition]);
   }
 
@@ -3599,6 +3658,10 @@
         updateSelectionToolbar(); renderCurrentView(); return;
       }
       if (target.closest("#create-selected-playlist")) { await createPlaylistFromSelected(); return; }
+      if (target.closest("#select-all-tracks")) { selectAllTracks(); return; }
+      if (target.closest("#select-random-tracks")) { selectRandomTracks(10); return; }
+      if (target.closest("#clear-selected-tracks")) { clearSelectedTracks(); return; }
+      if (target.closest("#play-selected-tracks")) { playSelectedTracks(); return; }
       const selectedBox = target.closest("[data-select-track]");
       if (selectedBox) {
         const index = Number(selectedBox.dataset.selectTrack);
