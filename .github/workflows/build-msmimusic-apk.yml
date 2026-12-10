@@ -65,6 +65,18 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Set up Node.js for source validation
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Validate JavaScript syntax
+        run: |
+          node --check app.js
+          node --check auth.js
+          node --check config.js
+          node --check app-download.js
+
       - name: Bundle the MSMI MUSIC website into the APK
         run: |
           mkdir -p APP/android/app/src/main/assets
