@@ -2030,6 +2030,50 @@
      PLAYER CONTROLS — CORRECT HTML IDS
   ======================================================== */
 
+  async function loadTrackLyrics(track) {
+    if (!track?.name) return;
+    if (lyricsTrackPath === track.path && activeLyrics.length) return;
+    lyricsTrackPath = track.path;
+    activeLyrics = [];
+    const line = $("#player-lyrics-line");
+    if (line) line.textContent = "Searching synchronized lyrics…";
+    try {
+      let record = lyricsCache.get(track.path);
+      if (!record) {
+        const params = new URLSearchParams({ track_name: track.name, artist_name: track.artist || "", album_name: track.album || "" });
+        const response = await fetch("https://lrclib.net/api/get?" + params.toString(), {
+          headers: { "X-User-Agent": "MSMIMUSIC/1.0 (https://github.com/shekmohammedirfan/MSMIMUSIC)" }
+        });
+        if (!response.ok) throw new Error("Lyrics not found");
+        record = await response.json();
+        lyricsCache.set(track.path, record);
+      }
+      if (lyricsTrackPath !== track.path) return;
+      activeLyrics = String(record.syncedLyrics || "").split(/\\r?\\n/).map(raw => {
+        const match = raw.match(/^\\[(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?\\]\\s*(.*)$/);
+        if (!match) return null;
+        return { time: Number(match[1]) * 60 + Number(match[2]) + Number("0." + (match[3] || "0")), text: match[4].trim() };
+      }).filter(item => item && item.text).sort((x,y) => x.time-y.time);
+      if (!activeLyrics.length) { if (line) line.textContent = record.plainLyrics ? "Lyrics available · not synchronized" : "Synchronized lyrics unavailable"; return; }
+      updateSynchronizedLyric();
+    } catch (error) {
+      if (lyricsTrackPath === track.path && line) line.textContent = "Lyrics not available for this song";
+      console.info("MSMI lyrics lookup:", error.message);
+    }
+  }
+
+  function updateSynchronizedLyric() {
+    const line = $("#player-lyrics-line");
+    if (!line || !activeLyrics.length) return;
+    const time = Number(audio.currentTime || 0);
+    let low = 0, high = activeLyrics.length - 1, found = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (activeLyrics[mid].time <= time + 0.12) { found = mid; low = mid + 1; } else high = mid - 1;
+    }
+    line.textContent = found >= 0 ? activeLyrics[found].text : "♪";
+  }
+
   async function playTrack(index) {
     if (index < 0 || index >= tracks.length) return;
 
@@ -2043,6 +2087,9 @@
     }
 
     currentIndex = index;
+    lyricsTrackPath = "";
+    activeLyrics = [];
+    loadTrackLyrics(track);
     rememberRecentTrack(track);
     updateNowPlayingDetails();
     highlightCurrentTrack();
@@ -3656,6 +3703,7 @@
                 ${albumPlaying ? '<span class="album-playing-indicator">NOW PLAYING</span>' : ""}
               </div>
               <strong>${escapeHTML(album.name)}</strong>
+              <span class="album-featured-song">${escapeHTML(album.tracks[0]?.name || "Song title unavailable")}</span>
               <span>${escapeHTML(album.artist)}</span>
               <span class="album-offline-status ${offlineClass}">${escapeHTML(offlineLabel)}</span>
               <small>${album.tracks.length} SONGS · ${escapeHTML(album.year)}</small>
@@ -3747,6 +3795,7 @@
           '<span class="discover-album-art">' + artwork +
           (playing ? '<i class="album-card-playing">NOW PLAYING</i>' : '') + '</span>' +
           '<strong>' + escapeHTML(album.name) + '</strong>' +
+          '<small class="discover-album-song-title">' + escapeHTML(album.tracks[0]?.name || "Song title unavailable") + '</small>' +
           '<small>' + escapeHTML(album.artist || 'Various Artists') + '</small>' +
           '<span class="album-card-meta">' + album.tracks.length + ' SONGS · OFFLINE ' +
           saved + '/' + album.tracks.length + '</span></button>';
@@ -4593,6 +4642,7 @@
 
       setText("#current-time", formatTime(audio.currentTime));
       setText("#detail-current", formatTime(audio.currentTime));
+      updateSynchronizedLyric();
       if (IS_ANDROID_APP && Date.now() - lastAndroidMediaSyncAt >= 3000) {
         lastAndroidMediaSyncAt = Date.now();
         syncAndroidMediaSession();
