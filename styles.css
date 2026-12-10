@@ -4671,3 +4671,290 @@ body.expanded-player-open { overflow:hidden; }
 #player-lyrics-line{color:#fff;font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 5px #ff963f,0 0 12px #ff6b18,0 0 22px #ff6b18aa;animation:msmi-lyric-glow 2.4s ease-in-out infinite alternate}
 @keyframes msmi-lyric-glow{from{opacity:.78;text-shadow:0 0 4px #ff963f,0 0 10px #ff6b18}to{opacity:1;text-shadow:0 0 7px #ffb36e,0 0 18px #ff6b18,0 0 28px #ff6b1877}}
 @media(max-width:650px){.discover-song-row{padding:7px;gap:7px}.discover-song-state{max-width:86px;text-align:right}.discover-song-state .offline-track-status{white-space:normal}.player-lyrics-strip{height:27px}#player-lyrics-line{font-size:10px}}
+
+
+/* MSMI MUSIC · SINGLE DISCOVER SCREEN */
+.app-shell {
+  display: block !important;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.sidebar { display: none !important; }
+.main-content {
+  grid-column: 1 / -1 !important;
+  width: 100%;
+  min-width: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 0 clamp(16px, 4vw, 64px) 170px !important;
+}
+.mobile-brand {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  font-family: Outfit, sans-serif;
+  font-size: 17px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.mobile-brand .purple { color: #c18aff; }
+.mobile-brand-icon { width: 34px; height: 34px; object-fit: contain; }
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  display: grid !important;
+  grid-template-columns: auto minmax(180px, 1fr) auto;
+  gap: clamp(12px, 2vw, 28px);
+  align-items: center;
+  min-height: 76px;
+  padding: 12px 0;
+  background: rgba(9, 7, 20, .93);
+  border-bottom: 1px solid rgba(193, 138, 255, .12);
+  backdrop-filter: blur(18px);
+}
+.search-box { max-width: 760px; width: 100%; margin: 0 auto; }
+.top-status { white-space: nowrap; font-size: 10px; letter-spacing: .13em; }
+.hero { display: none !important; }
+.app-download-section { margin: 20px 0 26px; }
+.app-download-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 112px;
+  padding: 20px clamp(16px, 2.5vw, 30px);
+  border: 1px solid rgba(197, 145, 255, .28);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 86% 0%, rgba(187, 112, 255, .22), transparent 34%),
+    linear-gradient(110deg, rgba(34, 19, 54, .98), rgba(15, 10, 27, .97));
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .2), inset 0 1px rgba(255,255,255,.06);
+}
+.app-download-logo { width: 54px; height: 54px; flex-basis: 54px; }
+.app-download-copy h2 { font-size: clamp(19px, 2vw, 25px); line-height: 1.1; }
+.app-download-copy p { font-size: 12px; }
+.app-download-copy small { display: block; margin-top: 7px; color: #9c8caf; font-size: 10px; line-height: 1.4; }
+.app-download-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 188px;
+  min-height: 52px;
+  padding: 0 22px;
+  border: 1px solid rgba(255,255,255,.26);
+  border-radius: 15px;
+  background: linear-gradient(135deg, #a654ed, #d34eae);
+  color: #fff;
+  font: 800 11px Outfit, sans-serif;
+  letter-spacing: .09em;
+  box-shadow: 0 10px 28px rgba(173, 76, 230, .25), inset 0 1px rgba(255,255,255,.28);
+  transition: transform .18s ease, filter .18s ease, box-shadow .18s ease;
+}
+.app-download-button:hover { transform: translateY(-2px); filter: brightness(1.09); box-shadow: 0 16px 34px rgba(173,76,230,.34); }
+.app-download-button:disabled { opacity: .7; cursor: progress; transform: none; }
+.library-section { margin: 0 auto; max-width: 1800px; }
+.section-heading { margin: 24px 0 14px; }
+.section-heading h2 { font-size: clamp(27px, 3vw, 38px); letter-spacing: -.035em; }
+#refresh-button {
+  padding: 12px 17px;
+  border: 1px solid rgba(193,138,255,.24);
+  border-radius: 13px;
+  background: rgba(255,255,255,.035);
+  color: #d7c6ed;
+  font-weight: 700;
+}
+.discover-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0 24px;
+}
+.download-all-button {
+  min-height: 44px;
+  padding: 0 19px;
+  border: 1px solid rgba(255,255,255,.2);
+  border-radius: 13px;
+  background: linear-gradient(135deg, #9d4fe6, #d34fae);
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(174,77,230,.2);
+  font-weight: 850;
+  letter-spacing: .07em;
+}
+.download-all-button:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.discover-action-note { color: #887a9a; font-size: 11px; }
+.discover-topline {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 10px 0 28px;
+}
+.discover-topline h2 { margin-top: 7px; color: #fff; font-size: clamp(27px, 3vw, 40px); }
+.discover-count { margin-left: 9px; color: #a88bc7; font: 700 11px "DM Sans", sans-serif; letter-spacing: .1em; vertical-align: middle; }
+.discover-view-switch {
+  display: inline-flex;
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid rgba(188,139,255,.22);
+  border-radius: 15px;
+  background: rgba(255,255,255,.035);
+}
+.discover-view-switch button {
+  min-height: 38px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #a99ab9;
+  font: 800 10px Outfit, sans-serif;
+  letter-spacing: .08em;
+  cursor: pointer;
+}
+.discover-view-switch button.active {
+  background: linear-gradient(135deg, #8f4bd4, #b45be2);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(159,79,220,.22);
+}
+.discover-section { margin: 0 0 30px; }
+.discover-section-heading { display:flex; justify-content:space-between; align-items:end; gap:15px; margin-bottom:15px; }
+.discover-section-heading h2 { margin-top:4px; font-size:21px; color:#fff; }
+.discover-section-heading > span { color:#9d8bae; font-size:11px; }
+.discover-album-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(175px,1fr));
+  gap:16px;
+}
+.discover-album-card {
+  min-width:0;
+  width:100%;
+  padding:12px;
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:17px;
+  background:linear-gradient(160deg,rgba(255,255,255,.055),rgba(255,255,255,.018));
+  color:#fff;
+  text-align:left;
+  cursor:pointer;
+  transition:transform .18s ease,border-color .18s ease,background .18s ease,box-shadow .18s ease;
+}
+.discover-album-card:hover {
+  transform:translateY(-4px);
+  border-color:rgba(192,137,255,.55);
+  background:linear-gradient(160deg,rgba(153,84,213,.16),rgba(255,255,255,.025));
+  box-shadow:0 14px 32px rgba(0,0,0,.22);
+}
+.discover-album-art {
+  display:grid;
+  position:relative;
+  place-items:center;
+  aspect-ratio:1;
+  overflow:hidden;
+  margin-bottom:12px;
+  border-radius:13px;
+  background:linear-gradient(145deg,#28163e,#7544a4,#1a1126);
+}
+.discover-album-art img { width:100%; height:100%; object-fit:cover; }
+.discover-album-card > strong {
+  display:block;
+  overflow:hidden;
+  color:#fff;
+  font-size:14px;
+  font-weight:850;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.discover-album-card > small { display:block; overflow:hidden; margin-top:5px; color:#a99bbd; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+.discover-album-card .discover-album-song-title { color:#ffbd7a!important; font-size:10px; }
+.album-song-previews { display:grid; gap:3px; margin-top:9px; padding-top:8px; border-top:1px solid rgba(255,255,255,.075); }
+.album-song-preview { overflow:hidden; color:#b4a9c2; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+.album-card-meta { display:block; margin-top:10px; color:#9d88b4; font-size:9px; letter-spacing:.08em; }
+.discover-song-list { display:grid; gap:7px; margin-top:10px; }
+.discover-song-row {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-height:66px;
+  padding:8px 12px;
+  border:1px solid rgba(255,255,255,.07);
+  border-radius:14px;
+  background:rgba(255,255,255,.025);
+}
+.discover-song-row:hover { border-color:rgba(193,138,255,.3); background:rgba(158,91,220,.08); }
+.discover-song-play { display:flex; align-items:center; gap:12px; min-width:0; flex:1; padding:0; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; }
+.discover-song-thumb { display:grid; place-items:center; width:46px; height:46px; flex:0 0 46px; overflow:hidden; border-radius:10px; background:#271834; color:#d59aff; }
+.discover-song-thumb img { width:100%; height:100%; object-fit:cover; }
+.discover-song-copy { display:grid; min-width:0; gap:5px; }
+.discover-song-copy strong,.discover-song-copy small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.discover-song-copy strong { color:#fff; font-size:13px; }
+.discover-song-copy small { color:#9f91ad; font-size:10px; }
+.discover-song-state { flex:0 0 auto; font-size:9px; }
+.discover-save-inline {
+  display:grid;
+  place-items:center;
+  width:36px;
+  height:36px;
+  flex:0 0 36px;
+  border:1px solid rgba(193,138,255,.2);
+  border-radius:11px;
+  background:rgba(174,105,238,.1);
+  color:#d7a9ff;
+  font-size:18px;
+  cursor:pointer;
+}
+.discover-song-filter {
+  max-width:180px;
+  padding:10px 12px;
+  border:1px solid rgba(193,138,255,.25);
+  border-radius:11px;
+  background:#171020;
+  color:#e8ddf7;
+  font:600 11px "DM Sans",sans-serif;
+}
+.player-bar {
+  left:0 !important;
+  right:0 !important;
+  width:100% !important;
+  z-index:1000;
+}
+.player-lyrics-strip { max-width:100%; }
+#track-list { min-height:160px; }
+.empty-state { color:#b8a9c9; }
+@media (max-width:760px) {
+  .main-content { padding:0 13px 150px !important; }
+  .topbar { grid-template-columns:auto minmax(0,1fr); grid-template-rows:auto auto; gap:9px; padding:9px 0; }
+  .mobile-brand { grid-column:1/-1; font-size:15px; }
+  .search-box { grid-column:1; grid-row:2; min-width:0; }
+  .top-status { grid-column:2; grid-row:2; justify-self:end; font-size:8px; }
+  .app-download-card { align-items:center; flex-wrap:wrap; gap:12px; padding:15px; }
+  .app-download-logo { width:44px; height:44px; flex-basis:44px; }
+  .app-download-copy { flex:1 1 calc(100% - 60px); }
+  .app-download-copy h2 { font-size:18px; }
+  .app-download-copy p { font-size:10px; }
+  .app-download-button { width:100%; min-height:46px; }
+  .discover-topline { align-items:flex-start; }
+  .discover-view-switch { width:100%; }
+  .discover-view-switch button { flex:1; padding:0 8px; }
+  .discover-album-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .discover-album-card { padding:9px; border-radius:14px; }
+  .discover-album-card > strong { font-size:12px; }
+  .album-song-preview { font-size:9px; }
+  .discover-song-row { gap:7px; padding:7px; }
+  .discover-song-state { max-width:75px; text-align:right; }
+  .discover-song-state .offline-track-status { white-space:normal; }
+  .discover-song-copy strong { font-size:11px; }
+  .discover-song-copy small { font-size:9px; }
+  .discover-action-note { display:none; }
+  .player-bar { left:0!important; right:0!important; width:100%!important; }
+}
+@media (max-width:420px) {
+  .main-content { padding-left:10px!important; padding-right:10px!important; }
+  .discover-album-grid { gap:8px; }
+  .discover-album-card { padding:8px; }
+  .discover-album-art { margin-bottom:9px; }
+  .app-download-section { margin-top:12px; }
+}
