@@ -2135,6 +2135,16 @@
     });
   }
 
+  function normalizeLibrarySearch(value) {
+    return String(value || "")
+      .normalize("NFKC")
+      .toLocaleLowerCase()
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   function normalizeLyricsMatchText(value) {
     return String(value || "")
       .normalize("NFKD")
@@ -5043,22 +5053,33 @@
     });
 
     $("#search")?.addEventListener("input", event => {
-      const query = event.target.value.trim().toLocaleLowerCase();
+      const query = normalizeLibrarySearch(event.target.value);
       if (!query) {
         currentView = "all";
         setText("#view-title", "Discover");
         renderCurrentView();
         return;
       }
-      currentView = "search";
-      const results = tracks.filter(track =>
-        [track.name, track.artist, track.album, track.movieTitle, track.year]
-          .join(" ").toLocaleLowerCase().includes(query)
-      );
-      renderTracks(results);
-      setText("#view-title", "Search · " + results.length);
-    });
 
+      currentView = "search";
+      const terms = query.split(" ").filter(Boolean);
+      const results = tracks.filter(track => {
+        const searchable = normalizeLibrarySearch([
+          track.name, track.filename, track.path, track.artist,
+          track.album, track.movieTitle, track.year, track.genre
+        ].join(" "));
+        const words = searchable.split(" ").filter(Boolean);
+
+        return terms.every(term =>
+          searchable.includes(term) ||
+          words.some(word => word.startsWith(term)) ||
+          (term.length >= 5 && words.some(word => lyricsNameSimilarity(word, term) >= 0.82))
+        );
+      });
+
+      renderTracks(results);
+      setText("#view-title", query ? "Search · " + results.length : "Discover");
+    });
     document.querySelectorAll("[data-filter]").forEach(button => {
       button.addEventListener("click", () => {
         activeFilter = button.dataset.filter;
@@ -5194,9 +5215,13 @@
 
     loadFavorites();
     try {
-      audioPreset = localStorage.getItem("msmi-audio-preset") || "original";
+      // Always start with the unaltered source stream. Equalizer presets can
+      // still be selected manually later, but an old setting cannot reduce
+      // the default fidelity of a fresh listening session.
+      audioPreset = "original";
+      localStorage.setItem("msmi-audio-preset", "original");
       discoverLayout = localStorage.getItem("msmi-discover-layout") === "songs" ? "songs" : "albums";
-    } catch { discoverLayout = "albums"; }
+    } catch { audioPreset = "original"; discoverLayout = "albums"; }
     audio.preload = "metadata";
     audio.setAttribute("playsinline", "");
     if (!IS_ANDROID_APP) audio.crossOrigin = "anonymous";
