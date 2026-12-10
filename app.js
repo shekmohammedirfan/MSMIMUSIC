@@ -3596,38 +3596,71 @@
   function renderDiscover() {
     const container = $("#track-list");
     if (!container) return;
-    const recent = loadRecentTracks();
-    const recentlyAdded = getRecentlyAddedTracks(24);
-    const allAlbums = getAlbums();
-    const albums = allAlbums.filter(album => album.tracks.length > 1).slice(0, 10);
-    const picks = [...tracks].sort((a,b) => (a.name || "").localeCompare(b.name || "")).slice(0, 8);
-    const genres = new Map();
-    tracks.forEach(track => {
-      const genre = String(track.genre || "").trim();
-      if (!genre || genre.toLowerCase() === "unknown") return;
-      if (!genres.has(genre)) genres.set(genre, []);
-      genres.get(genre).push(track);
-    });
-    const genreGroups = [...genres.entries()].sort((a,b) => b[1].length-a[1].length).slice(0,4);
-    const albumIndex = album => allAlbums.findIndex(item => item.name === album.name && item.artist === album.artist);
-    container.classList.toggle("discover-list-view", discoverLayout === "list");
-    container.innerHTML = `
-      <div class="discover-view-toolbar">
-        <span>DISCOVER YOUR MUSIC</span>
-        <div class="view-mode-switch" role="group" aria-label="Discover display mode">
-          <button type="button" data-discover-layout="grid" class="${discoverLayout === "grid" ? "active" : ""}">▦ Grid</button>
-          <button type="button" data-discover-layout="list" class="${discoverLayout === "list" ? "active" : ""}">☷ List</button>
-        </div>
-      </div>
-      <div class="discover-welcome"><span class="eyebrow">YOUR PERSONAL SOUNDTRACK</span><h2>Good music. Great moments.</h2><p>Fresh picks, your recent listening and albums from the MSMI MUSIC library.</p></div>
-      <section class="discover-section recently-added-section"><div class="discover-section-heading"><div><span class="eyebrow">NEW IN YOUR LIBRARY</span><h2>Recently Added</h2></div><span>${recentlyAdded.length} songs</span></div>${recentlyAdded.length ? `<div class="discover-track-grid">${recentlyAdded.slice(0,8).map(track => recentlyAddedTrackCard(track, allAlbums)).join("")}</div>` : `<p class="recently-added-empty">New songs added to your library will appear here automatically.</p>`}<button class="discover-see-all" data-open-smart-playlist="recently-added">Open Recently Added playlist →</button></section>
-      ${recent.length ? `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Recently played</h2></div><span>${recent.length} tracks</span></div><div class="discover-track-grid">${recent.slice(0,8).map(track => discoverTrackCard(track,"RECENT")).join("")}</div></section>` : ""}
-      <section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">MADE FOR YOUR LIBRARY</span><h2>Quick picks</h2></div><span>Tap to play</span></div><div class="discover-track-grid">${picks.map(track => discoverTrackCard(track)).join("")}</div></section>
-      ${albums.length ? `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">EXPLORE YOUR COLLECTION</span><h2>Albums for you</h2></div><button class="discover-see-all" data-discover-view="albums">See all</button></div><div class="discover-album-grid">${albums.map(album => { const idx=albumIndex(album); return `<button class="discover-album-card" data-album-index="${idx}" type="button"><span class="discover-album-art">${album.art ? `<img src="${album.art}" alt="" loading="lazy" decoding="async">` : "♫"}</span><strong>${escapeHTML(album.name)}</strong><small>${escapeHTML(album.artist)} · ${album.tracks.length} songs</small></button>`; }).join("")}</div></section>` : ""}
-      ${genreGroups.map(([genre,items]) => `<section class="discover-section"><div class="discover-section-heading"><div><span class="eyebrow">AUTOMATIC MIX</span><h2>${escapeHTML(genre)} mix</h2></div><span>${items.length} songs</span></div><div class="discover-track-grid">${items.slice(0,6).map(track => discoverTrackCard(track)).join("")}</div></section>`).join("")}
-      <section class="discover-library-footer"><strong>${tracks.length} songs in your library</strong><button class="primary-button" data-discover-view="albums">Browse albums</button></section>
-    `;
-    setText("#track-count", String(tracks.length));
+    const albums = getAlbums();
+    const recentAlbums = albums.filter(album => album.latestAddedAt > 0)
+      .sort((a, b) => b.latestAddedAt - a.latestAddedAt).slice(0, 8);
+
+    function renderAlbumCards(list) {
+      return list.map(album => {
+        const index = albums.indexOf(album);
+        const saved = album.tracks.filter(track => offlineDownloadedPaths.has(track.path)).length;
+        const playing = !audio.paused && album.tracks.some(track => track.path === tracks[currentIndex]?.path);
+        const artwork = album.art
+          ? '<img src="' + escapeHTML(album.art) + '" alt="" loading="lazy" decoding="async">'
+          : '<span class="discover-album-fallback">♫</span>';
+        return '<button class="discover-album-card album-first-card" data-album-index="' + index + '" type="button">' +
+          '<span class="discover-album-art">' + artwork +
+          (playing ? '<i class="album-card-playing">NOW PLAYING</i>' : '') + '</span>' +
+          '<strong>' + escapeHTML(album.name) + '</strong>' +
+          '<small>' + escapeHTML(album.artist || 'Various Artists') + '</small>' +
+          '<span class="album-card-meta">' + album.tracks.length + ' SONGS · OFFLINE ' +
+          saved + '/' + album.tracks.length + '</span></button>';
+      }).join('');
+    }
+
+    container.classList.remove("discover-list-view");
+    container.classList.add("discover-album-first");
+    const recentBlock = recentAlbums.length
+      ? '<section class="discover-section recently-added-section">' +
+        '<div class="discover-section-heading"><div><span class="eyebrow">LATEST FROM GITHUB</span><h2>Recently Added</h2></div>' +
+        '<span>' + recentAlbums.length + ' albums</span></div>' +
+        '<div class="discover-album-grid album-first-grid">' + renderAlbumCards(recentAlbums) + '</div></section>'
+      : '';
+
+    container.innerHTML =
+      '<div class="discover-view-toolbar album-first-toolbar"><div><span class="eyebrow">YOUR COMPLETE COLLECTION</span>' +
+      '<h2>Albums & Movies</h2><p>Open any album to see every song, its movie name and individual offline status.</p></div>' +
+      '<span class="discover-total-count">' + tracks.length + ' songs · ' + albums.length + ' albums</span></div>' +
+      recentBlock +
+      '<section class="discover-section all-albums-section"><div class="discover-section-heading">' +
+      '<div><span class="eyebrow">BROWSE THE FULL LIBRARY</span><h2>All Albums</h2></div>' +
+      '<span>' + albums.length + ' collections</span></div>' +
+      (albums.length
+        ? '<div class="discover-album-grid album-first-grid">' + renderAlbumCards(albums) + '</div>'
+        : '<div class="empty-state"><h3>No music found</h3><p>Use Sync latest songs to refresh the GitHub library.</p></div>') +
+      '</section>';
+    setText("#track-count", String(albums.length));
+  }
+
+  function renderAlbumDetail(album) {
+    if (!album) return;
+    renderTracks(album.tracks);
+    const container = $("#track-list");
+    if (!container) return;
+    const saved = album.tracks.filter(track => offlineDownloadedPaths.has(track.path)).length;
+    const intro = document.createElement("section");
+    intro.className = "album-detail-intro";
+    const artwork = album.art
+      ? '<img src="' + escapeHTML(album.art) + '" alt="" loading="lazy" decoding="async">'
+      : '<span>♫</span>';
+    intro.innerHTML =
+      '<div class="album-detail-cover">' + artwork + '</div>' +
+      '<div class="album-detail-copy"><span class="eyebrow">MOVIE / ALBUM</span><h2>' + escapeHTML(album.name) + '</h2>' +
+      '<p>' + escapeHTML(album.artist || 'Various Artists') + ' · ' + album.tracks.length + ' songs</p>' +
+      '<small>OFFLINE SAVED · ' + saved + '/' + album.tracks.length + '</small>' +
+      '<div class="album-detail-actions"><button type="button" class="primary-button" data-play-album>▶ PLAY ALBUM</button>' +
+      '<button type="button" class="text-button" data-shuffle-album>⤨ SHUFFLE</button></div></div>';
+    container.insertBefore(intro, container.firstChild);
   }
 
   function renderCurrentView() {
