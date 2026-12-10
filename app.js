@@ -765,26 +765,34 @@
       // Paint immediately from the local catalog. Never wait for GitHub's
       // folder/tree API before the first playable songs appear.
       if (useBundledCatalog) {
+        const catalogByPath = new Map();
+        const mergeCatalog = items => {
+          (items || []).forEach(item => {
+            if (isAudioFile(item)) catalogByPath.set(item.path, {
+              path: item.path,
+              size: Number(item.size || 0),
+              sha: item.sha || ""
+            });
+          });
+        };
+
         try {
           const cachedCatalog = JSON.parse(localStorage.getItem(catalogCacheKey) || "null");
-          if (Array.isArray(cachedCatalog?.songs)) {
-            files = cachedCatalog.songs.filter(isAudioFile);
-          }
+          mergeCatalog(cachedCatalog?.songs);
         } catch (error) {
           console.warn("Cached music catalog could not be read:", error);
         }
 
-        if (!files.length) {
-          const inlineCatalog = document.getElementById("msmi-inline-catalog");
-          if (inlineCatalog?.textContent) {
-            try {
-              const manifestData = JSON.parse(inlineCatalog.textContent);
-              files = (manifestData.songs || []).filter(isAudioFile);
-            } catch (error) {
-              console.warn("Inline music catalog could not be read:", error);
-            }
+        const inlineCatalog = document.getElementById("msmi-inline-catalog");
+        if (inlineCatalog?.textContent) {
+          try {
+            const manifestData = JSON.parse(inlineCatalog.textContent);
+            mergeCatalog(manifestData.songs);
+          } catch (error) {
+            console.warn("Inline music catalog could not be read:", error);
           }
         }
+        files = [...catalogByPath.values()];
       }
 
       // Non-bundled repositories can use the generated manifest as the
@@ -1895,7 +1903,7 @@
     const name = prompt("Enter a playlist name:");
     if (!name?.trim()) return;
     const playlistName = name.trim();
-    if (!supabase || !profile.id) { toast("Please sign in again."); return; }
+    if (!supabase || !profile.id) { toast("This playlist feature is not enabled in the public player."); return; }
     showLoading("Creating playlist...");
     try {
       const { data, error } = await supabase.from("music_playlists").insert({
@@ -2911,7 +2919,7 @@
 
   async function loadPlaylists() {
     if (!supabase) {
-      toast("Supabase session unavailable. Please sign in again.");
+      toast("Playlists are unavailable in this public player.");
       return [];
     }
 
@@ -3559,7 +3567,7 @@
   }
 
   async function saveAdminAlbumGroup(form) {
-    if (!isAdmin || !supabase) { toast("Admin sign-in is required."); return; }
+    if (!isAdmin || !supabase) { toast("Admin tools are disabled in the public player."); return; }
     const movieTitle = form.querySelector('[name="movie_title"]')?.value.trim() || "";
     const artist = form.querySelector('[name="artist"]')?.value.trim() || "Various Artists";
     const artworkUrl = form.querySelector('[name="artwork_url"]')?.value.trim() || null;
