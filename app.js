@@ -240,6 +240,39 @@
     raw = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/`;
   }
 
+  async function fetchGitHubMusicFolderFiles() {
+    const extensions = new Set(["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"]);
+    const root = String(folder || "").replace(/^\\/+|\\/+$/g, "");
+    if (!root) throw new Error("Choose a music folder in Settings.");
+    const pending = [root];
+    const visited = new Set();
+    const files = [];
+    while (pending.length) {
+      const folderPath = pending.shift();
+      if (visited.has(folderPath)) continue;
+      visited.add(folderPath);
+      const encoded = folderPath.split("/").map(encodeURIComponent).join("/");
+      const url = "https://api.github.com/repos/" + owner + "/" + repo +
+        "/contents/" + encoded + "?ref=" + encodeURIComponent(branch);
+      const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
+      if (!response.ok) throw new Error("GitHub music folder request failed (HTTP " + response.status + ").");
+      const entries = await response.json();
+      if (!Array.isArray(entries)) throw new Error("GitHub returned an unexpected music folder response.");
+      for (const entry of entries) {
+        if (entry.type === "dir" && entry.path) {
+          pending.push(entry.path);
+          continue;
+        }
+        if (entry.type !== "file" || !entry.path) continue;
+        const extension = entry.path.split(".").pop().toLowerCase();
+        if (!extensions.has(extension)) continue;
+        files.push({ path: entry.path, size: Number(entry.size || 0), sha: entry.sha || "" });
+      }
+    }
+    return files;
+  }
+
+
   function fileURL(path) {
     const encodedPath = path.split("/").map(encodeURIComponent).join("/");
     if (IS_ANDROID_APP) {
@@ -768,23 +801,8 @@
 
       if (navigator.onLine) {
         try {
-          const folderPath = String(folder || "").replace(/^\\/+|\\/+$/g, "");
-          const folderUrl = "https://api.github.com/repos/" + owner + "/" + repo +
-            "/contents/" + folderPath.split("/").map(encodeURIComponent).join("/") +
-            "?ref=" + encodeURIComponent(branch);
-          const folderResponse = await fetch(folderUrl, {
-            cache: "no-store",
-            headers: { Accept: "application/vnd.github+json" }
-          });
-          if (!folderResponse.ok) throw new Error("GitHub folder API " + folderResponse.status);
-          const folderEntries = await folderResponse.json();
-          files = (Array.isArray(folderEntries) ? folderEntries : [])
-            .filter(item => item.type === "file" && item.path &&
-              extensions.includes(item.path.split(".").pop().toLowerCase()))
-            .map(item => ({ path: item.path, size: Number(item.size || 0), sha: item.sha || "" }));
-          // If the folder contains nested directories, the recursive tree fallback
-          // keeps those files discoverable too.
-          if (!files.length) throw new Error("No audio files found at the music folder root.");
+          files = await fetchGitHubMusicFolderFiles();
+          if (!files.length) throw new Error("No supported audio files were found in the configured GitHub folder.");
         } catch (folderError) {
           treeError = folderError;
           console.warn("GitHub folder listing unavailable; trying the recursive tree.", folderError);
@@ -952,33 +970,23 @@
     try {
       const known = new Set(tracks.map(track => track.path));
       const additions = [];
-      if (owner === "shekmohammedirfan" && repo === "MSMIMUSIC" && branch === "main") {
-        try {
-          // Query only the music folder instead of downloading the full recursive
-          // repository tree during background refreshes.
-          const folderApi = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(folder)}?ref=${encodeURIComponent(branch)}`;
-          const response = await fetch(folderApi, { cache: "no-store" });
-          if (response.ok) {
-            const entries = await response.json();
-            const extensions = ["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"];
-            (Array.isArray(entries) ? entries : []).forEach(file => {
-              if (file.type !== "file" || !file.path || known.has(file.path)) return;
-              if (!extensions.includes(file.path.split(".").pop().toLowerCase())) return;
-              const filename = file.path.split("/").pop();
-              additions.push({
-                id: tracks.length + additions.length, filename,
-                size: Number(file.size || 0), sha: file.sha || "", path: file.path,
-                url: fileURL(file.path), name: filenameTitle(filename),
-                artist: "Unknown Artist", album: "Unknown Album", year: "",
-                trackNumber: "", genre: "", format: filename.split(".").pop().toUpperCase(),
-                art: "", metadataLoaded: false, source: "github"
-              });
-              known.add(file.path);
-            });
-          }
-        } catch (error) {
-          console.warn("Background GitHub music refresh failed:", error);
-        }
+      try {
+        const remoteFiles = await fetchGitHubMusicFolderFiles();
+        remoteFiles.forEach(file => {
+          if (!file.path || known.has(file.path)) return;
+          const filename = file.path.split("/").pop();
+          additions.push({
+            id: tracks.length + additions.length, filename,
+            size: Number(file.size || 0), sha: file.sha || "", path: file.path,
+            url: fileURL(file.path), name: filenameTitle(filename),
+            artist: "Unknown Artist", album: "Unknown Album", year: "",
+            trackNumber: "", genre: "", format: filename.split(".").pop().toUpperCase(),
+            art: "", metadataLoaded: false, source: "github"
+          });
+          known.add(file.path);
+        });
+      } catch (error) {
+        console.warn("Background GitHub music refresh failed:", error);
       }
 
       const uploadedRows = await fetchUploadedSongRows();
