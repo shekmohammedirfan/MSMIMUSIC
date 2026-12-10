@@ -2217,10 +2217,10 @@
       if (source.type === "playlist" && source.id) { await openPlaylist(source.id); return; }
       if (source.type === "recently-added") { openRecentlyAddedPlaylist(); return; }
       if (source.type === "album") {
-        const album = getAlbums().find(item => item.name === source.name && item.artist === source.artist);
+        const album = getAlbums().find(item => item.tracks.some(song => song.path === track.path));
         if (album) {
           currentAlbum = album; currentView = "album-detail";
-          setText("#view-title", album.name); renderTracks(album.tracks); return;
+          setText("#view-title", album.name); renderAlbumDetail(album); return;
         }
       }
       if (source.type === "artist") {
@@ -2231,13 +2231,12 @@
         }
       }
     }
-    const album = getAlbums().find(item => item.name === (track.album || "Unknown Album") &&
-      item.artist === (track.artist || "Unknown Artist"));
+    const album = getAlbums().find(item => item.tracks.some(song => song.path === track.path));
     if (album) {
       currentAlbum = album; currentView = "album-detail";
       setPlaybackQueue(album.tracks.map(item => tracks.indexOf(item)).filter(i => i >= 0),
         { type: "album", name: album.name, artist: album.artist });
-      setText("#view-title", album.name); renderTracks(album.tracks);
+      setText("#view-title", album.name); renderAlbumDetail(album);
     } else toast("No matching album or playlist was found for this song.");
   }
 
@@ -4070,6 +4069,36 @@
       const discoverView = target.closest("[data-discover-view]");
       if (discoverView) { changeView(discoverView.dataset.discoverView); return; }
 
+      const saveTrack = target.closest("[data-save-track]");
+      if (saveTrack) {
+        const track = tracks[Number(saveTrack.dataset.saveTrack)];
+        if (track) {
+          await downloadTracksOffline([track], track.name || "song");
+          renderCurrentView();
+        }
+        return;
+      }
+      if (target.closest("[data-play-album]")) {
+        const indexes = (currentAlbum?.tracks || []).map(track => tracks.indexOf(track)).filter(index => index >= 0);
+        if (indexes.length) {
+          setPlaybackQueue(indexes, { type: "album", name: currentAlbum.name, artist: currentAlbum.artist });
+          await playTrack(indexes[0]);
+        }
+        return;
+      }
+      if (target.closest("[data-shuffle-album]")) {
+        const indexes = (currentAlbum?.tracks || []).map(track => tracks.indexOf(track)).filter(index => index >= 0);
+        for (let i = indexes.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [indexes[i], indexes[j]] = [indexes[j], indexes[i]];
+        }
+        if (indexes.length) {
+          setPlaybackQueue(indexes, { type: "album", name: currentAlbum.name, artist: currentAlbum.artist });
+          await playTrack(indexes[0]);
+        }
+        return;
+      }
+
       const recentAlbumCard = target.closest("[data-open-song-album]");
       if (recentAlbumCard) {
         const albumIndex = Number(recentAlbumCard.dataset.openSongAlbum);
@@ -4080,7 +4109,7 @@
           setPlaybackQueue(currentAlbum.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
             { type: "album", name: currentAlbum.name, artist: currentAlbum.artist });
           setText("#view-title", currentAlbum.name);
-          renderTracks(currentAlbum.tracks);
+          renderAlbumDetail(currentAlbum);
         } else {
           await playTrack(Number(recentAlbumCard.dataset.fallbackPlay));
         }
@@ -4097,7 +4126,7 @@
         setPlaybackQueue(currentAlbum.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
           { type: "album", name: currentAlbum.name, artist: currentAlbum.artist });
         setText("#view-title", currentAlbum.name);
-        renderTracks(currentAlbum.tracks);
+        renderAlbumDetail(currentAlbum);
         return;
       }
 
