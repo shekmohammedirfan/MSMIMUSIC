@@ -4958,3 +4958,13 @@ body.expanded-player-open { overflow:hidden; }
   .discover-album-art { margin-bottom:9px; }
   .app-download-section { margin-top:12px; }
 }
+
+.discover-mode-row { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:4px 0 24px; }
+.discover-mode-caption { color:#9788a9; font-size:10px; font-weight:800; letter-spacing:.13em; }
+.album-song-previews { max-height:118px; overflow-y:auto; padding-right:3px; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#8052a5 transparent; }
+.album-song-preview { display:block; padding:3px 0; }
+@media(max-width:760px) {
+  .discover-mode-row { align-items:flex-start; flex-direction:column; gap:10px; margin-bottom:18px; }
+  .discover-mode-switch { width:100%; }
+  .album-song-previews { max-height:104px; }
+}
