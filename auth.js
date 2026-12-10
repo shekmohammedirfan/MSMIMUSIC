@@ -681,6 +681,8 @@
       if (!navigator.onLine && cachedOfflineProfile?.id &&
           cachedOfflineProfile?.status === "approved") {
         launchVerifiedOfflineSession(cachedOfflineProfile);
+      } else if (navigator.onLine) {
+        localStorage.removeItem("msmi-last-approved-profile");
       }
       return;
     }
