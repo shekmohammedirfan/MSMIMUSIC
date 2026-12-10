@@ -43,6 +43,11 @@
   let recentSongPaths = [];
   let currentView = "all";
   let discoverLayout = "grid";
+  let discoverSort = "added-desc";
+  const viewHistory = [];
+  let activeLyrics = [];
+  let lyricsTrackPath = "";
+  const lyricsCache = new Map();
   let albumLayout = "grid";
   let currentPlaylist = null;
   let activeQueue = null;
@@ -1810,8 +1815,10 @@
         }
 
         const now = Date.now();
-        if (now - lastRenderAt >= 450 || completed + skipped + failed === pending.length) {
-          renderCurrentView();
+        // Do not replace the entire view during a download: frequent DOM redraws
+        // caused the Discover page and Download All control to visibly blink.
+        if (now - lastRenderAt >= 1200) {
+          if (currentView === "albums") updateAlbumDownloadBadge(track);
           lastRenderAt = now;
         }
         refreshProgress();
@@ -3759,6 +3766,29 @@
       '<div class="discover-view-toolbar album-first-toolbar"><div><span class="eyebrow">YOUR COMPLETE COLLECTION</span>' +
       '<h2>Albums & Movies</h2><p>Open any album to see every song, its movie name and individual offline status.</p></div>' +
       '<span class="discover-total-count">' + tracks.length + ' songs · ' + albums.length + ' albums</span></div>' +
+      '<section class="discover-section discover-all-songs"><div class="discover-section-heading"><div><span class="eyebrow">EVERY TRACK IN YOUR LIBRARY</span><h2>All Songs</h2></div>' +
+      '<select id="discover-song-filter" class="discover-song-filter" aria-label="Sort and filter songs">' +
+      '<option value="added-desc"' + (discoverSort === "added-desc" ? " selected" : "") + '>Added date · newest first</option>' +
+      '<option value="added-asc"' + (discoverSort === "added-asc" ? " selected" : "") + '>Added date · oldest first</option>' +
+      '<option value="title-asc"' + (discoverSort === "title-asc" ? " selected" : "") + '>Title · A to Z</option>' +
+      '<option value="saved"' + (discoverSort === "saved" ? " selected" : "") + '>Saved offline songs</option>' +
+      '<option value="not-saved"' + (discoverSort === "not-saved" ? " selected" : "") + '>Not saved offline</option></select></div>' +
+      '<div class="discover-song-list">' + (() => {
+        let list = [...tracks];
+        if (discoverSort === "saved") list = list.filter(track => offlineDownloadedPaths.has(track.path));
+        else if (discoverSort === "not-saved") list = list.filter(track => !offlineDownloadedPaths.has(track.path));
+        if (discoverSort === "title-asc") list.sort((a,b) => (a.name || "").localeCompare(b.name || ""));
+        else if (discoverSort === "added-asc") list.sort((a,b) => Number(a.addedAt || 0) - Number(b.addedAt || 0));
+        else list.sort((a,b) => Number(b.addedAt || 0) - Number(a.addedAt || 0) || (a.name || "").localeCompare(b.name || ""));
+        return list.map(track => {
+          const index = tracks.indexOf(track);
+          return '<div class="discover-song-row"><button type="button" class="discover-song-play" data-play-index="' + index + '">' +
+            '<span class="discover-song-thumb">' + (track.art ? '<img src="' + escapeHTML(track.art) + '" alt="" loading="lazy">' : '♫') + '</span>' +
+            '<span class="discover-song-copy"><strong>' + escapeHTML(track.name || filenameTitle(track.filename)) + '</strong>' +
+            '<small>' + escapeHTML(track.album || "Unknown Movie / Album") + ' · ' + escapeHTML(track.artist || "Unknown Artist") + '</small></span></button>' +
+            '<span class="discover-song-state">' + offlineStatusMarkup(track) + '</span></div>';
+        }).join("");
+      })() + '</div></section>' +
       recentBlock +
       '<section class="discover-section all-albums-section"><div class="discover-section-heading">' +
       '<div><span class="eyebrow">BROWSE THE FULL LIBRARY</span><h2>All Albums</h2></div>' +
@@ -3782,6 +3812,7 @@
       ? '<img src="' + escapeHTML(album.art) + '" alt="" loading="lazy" decoding="async">'
       : '<span>♫</span>';
     intro.innerHTML =
+      '<button type="button" class="detail-back-button" data-back-view aria-label="Go back">← BACK</button>' +
       '<div class="album-detail-cover">' + artwork + '</div>' +
       '<div class="album-detail-copy"><span class="eyebrow">MOVIE / ALBUM</span><h2>' + escapeHTML(album.name) + '</h2>' +
       '<p>' + escapeHTML(album.artist || 'Various Artists') + ' · ' + album.tracks.length + ' songs</p>' +
@@ -3835,7 +3866,8 @@
     renderTracks(list);
   }
 
-  function changeView(view) {
+  function changeView(view, remember = true) {
+    if (remember && currentView !== view && currentView !== "search") viewHistory.push(currentView);
     currentView = view;
     $("#library-section")?.classList.toggle("all-music-view", view === "all-music");
     currentAlbum = null;
@@ -4189,6 +4221,12 @@
         return;
       }
 
+      const discoverSongFilter = target.closest("#discover-song-filter");
+      if (discoverSongFilter) {
+        discoverSort = discoverSongFilter.value;
+        renderDiscover();
+        return;
+      }
       const discoverLayoutButton = target.closest("[data-discover-layout]");
       if (discoverLayoutButton) {
         discoverLayout = discoverLayoutButton.dataset.discoverLayout === "list" ? "list" : "grid";
@@ -4200,6 +4238,12 @@
         const mode = albumLayoutButton.dataset.albumLayout;
         albumLayout = ["grid", "list", "compact"].includes(mode) ? mode : "grid";
         renderAlbums();
+        return;
+      }
+      const backButton = target.closest("[data-back-view]");
+      if (backButton) {
+        const previous = viewHistory.pop() || "all";
+        changeView(previous, false);
         return;
       }
       const discoverView = target.closest("[data-discover-view]");
@@ -4257,12 +4301,12 @@
 
       const albumButton = target.closest("[data-album-index]");
       if (albumButton) {
-        currentAlbum = getAlbums()[Number(albumButton.dataset.albumIndex)];
-        currentView = "album-detail";
-        setPlaybackQueue(currentAlbum.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0),
-          { type: "album", name: currentAlbum.name, artist: currentAlbum.artist });
-        setText("#view-title", currentAlbum.name);
-        renderAlbumDetail(currentAlbum);
+        const album = getAlbums()[Number(albumButton.dataset.albumIndex)];
+        if (!album?.tracks?.length) { toast("No playable songs in this album yet."); return; }
+        const indexes = album.tracks.map(track => tracks.indexOf(track)).filter(i => i >= 0);
+        if (!indexes.length) return;
+        setPlaybackQueue(indexes, { type: "album", name: album.name, artist: album.artist });
+        await playTrack(indexes[0]);
         return;
       }
 
