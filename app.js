@@ -2049,12 +2049,12 @@
         lyricsCache.set(track.path, record);
       }
       if (lyricsTrackPath !== track.path) return;
-      activeLyrics = String(record.syncedLyrics || "").split(/\\r?\\n/).map(raw => {
-        const match = raw.match(/^\\[(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?\\]\\s*(.*)$/);
+      activeLyrics = String(record.syncedLyrics || "").split(/\r?\n/).map(raw => {
+        const match = raw.match(/^\[(\d{2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
         if (!match) return null;
         return { time: Number(match[1]) * 60 + Number(match[2]) + Number("0." + (match[3] || "0")), text: match[4].trim() };
       }).filter(item => item && item.text).sort((x,y) => x.time-y.time);
-      const unsupportedLanguage = activeLyrics.some(item => /[^\\u0000-\\u024F\\u0B80-\\u0BFF\\u2000-\\u206F\\u20A0-\\u20CF]/u.test(item.text));
+      const unsupportedLanguage = activeLyrics.some(item => /[^\u0000-\u024F\u0B80-\u0BFF\u2000-\u206F\u20A0-\u20CF]/u.test(item.text));
       if (unsupportedLanguage) activeLyrics = [];
       if (!activeLyrics.length) { if (line) line.textContent = record.plainLyrics ? "Lyrics unavailable in Tamil/English sync format" : "Synchronized lyrics unavailable"; return; }
       updateSynchronizedLyric();
