@@ -2577,7 +2577,7 @@
               ? '<button class="text-button" data-add-to-open-playlist>＋ ADD SONGS</button>'
               : ""}
             ${(playlist.user_id === profile.id || isAdmin)
-              ? '<button class="text-button danger-action" data-delete-current-playlist>DELETE PLAYLIST</button>'
+              ? '<button class="text-button" data-rename-current-playlist>✎ RENAME</button><button class="text-button danger-action" data-delete-current-playlist>DELETE PLAYLIST</button>'
               : ""}
           </div>
         </div>
@@ -2967,6 +2967,24 @@
     if (currentView !== "admin") renderCurrentView();
     await renderAdminRequests();
     toast("Uploaded song deleted.");
+  }
+
+  async function renameCurrentPlaylist() {
+    const playlist = currentPlaylist;
+    if (!playlist || !(playlist.user_id === profile.id || isAdmin)) {
+      toast("Only the playlist owner or admin can rename this playlist.");
+      return;
+    }
+    const name = prompt("Enter a new playlist name:", playlist.name);
+    if (!name || !name.trim() || name.trim() === playlist.name) return;
+    const { data, error } = await supabase.from("music_playlists")
+      .update({ name: name.trim() }).eq("id", playlist.id).select().single();
+    if (error) { toast("Could not rename playlist: " + error.message); return; }
+    currentPlaylist = data;
+    playlists = playlists.map(item => item.id === data.id ? data : item);
+    window.MSMI_CURRENT_PLAYLIST = data;
+    await openPlaylist(data.id);
+    toast("Playlist renamed.");
   }
 
   async function deleteCurrentPlaylist() {
@@ -3720,6 +3738,10 @@
         return;
       }
 
+      if (target.closest("[data-rename-current-playlist]")) {
+        await renameCurrentPlaylist();
+        return;
+      }
       if (target.closest("[data-delete-current-playlist]")) {
         await deleteCurrentPlaylist();
         return;
