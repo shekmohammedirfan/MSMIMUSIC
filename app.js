@@ -242,7 +242,9 @@
 
   async function fetchGitHubMusicFolderFiles() {
     const extensions = new Set(["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"]);
-    const root = String(folder || "").replace(/^\\/+|\\/+$/g, "");
+    let root = String(folder || "");
+    while (root.startsWith("/")) root = root.slice(1);
+    while (root.endsWith("/")) root = root.slice(0, -1);
     if (!root) throw new Error("Choose a music folder in Settings.");
     const pending = [root];
     const visited = new Set();
