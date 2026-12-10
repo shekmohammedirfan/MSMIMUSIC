@@ -20,12 +20,9 @@
   let api = "";
   let raw = "";
 
-  const supabase = window.MSMI_SUPABASE;
-  const profile = window.MSMI_PROFILE || {
-    id: "",
-    username: sessionStorage.getItem("msmi-username") || "User",
-    role: sessionStorage.getItem("msmi-role") || "user"
-  };
+  // Public, guest-only player: no account client or login session is used.
+  const supabase = null;
+  const profile = { id: "", username: "Listener", role: "user" };
 
   const isAdmin = profile.role === "admin";
   const audio = document.getElementById("audio-player");
@@ -42,7 +39,7 @@
   let currentIndex = -1;
   let recentSongPaths = [];
   let currentView = "all";
-  let discoverLayout = "grid";
+  let discoverLayout = "albums";
   let discoverSort = "added-desc";
   const viewHistory = [];
   let activeLyrics = [];
@@ -75,7 +72,7 @@
   let audioContext = null;
   let audioSourceNode = null;
   let audioFilters = null;
-  let audioPreset = "balanced";
+  let audioPreset = "original";
   const selectedTracks = new Set();
   const playlistPickerSelected = new Set();
   const relatedHistory = new Set();
@@ -160,7 +157,7 @@
   function setAudioPreset(name, notify = false) {
     audioPreset = Object.prototype.hasOwnProperty.call(AUDIO_PRESETS, name)
       ? name
-      : "balanced";
+      : "original";
     const preset = AUDIO_PRESETS[audioPreset];
 
     if (audioFilters) {
@@ -221,7 +218,7 @@
       treble.frequency.value = 7200;
 
       const headroom = audioContext.createGain();
-      headroom.gain.value = 0.92;
+      headroom.gain.value = 1;
 
       audioSourceNode.connect(bass);
       bass.connect(mids);
@@ -289,12 +286,9 @@
 
 
   function fileURL(path) {
-    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-    if (IS_ANDROID_APP) {
-      const safeBranch = encodeURIComponent(branch);
-      return "https://cdn.jsdelivr.net/gh/" + owner + "/" + repo + "@" + safeBranch + "/" + encodedPath;
-    }
-    return raw + encodedPath;
+    const safeBranch = encodeURIComponent(branch);
+    const safePath = String(path || "").split("/").map(encodeURIComponent).join("/");
+    return "https://cdn.jsdelivr.net/gh/" + owner + "/" + repo + "@" + safeBranch + "/" + safePath;
   }
 
   function githubRawFileURL(track) {
@@ -743,133 +737,125 @@
 
   async function scanLibrary(forceRemote = false) {
     if (scanning) return;
-    const previousCatalogPaths = new Set();
-    try {
-      const oldCatalog = JSON.parse(localStorage.getItem(`msmi-catalog-v1:${owner}/${repo}/${branch}/${folder}`) || "null");
-      (oldCatalog?.songs || []).forEach(item => { if (item?.path) previousCatalogPaths.add(item.path); });
-    } catch {}
     scanning = true;
     skipMetadataScan = false;
-    showLoading("Opening your music library...");
-
-    setText("#connection-status", "SCANNING MUSIC");
+    setText("#connection-status", "OPENING MUSIC COLLECTION");
 
     try {
       makeURLs();
 
       const prefix = String(folder || "").split("/").filter(Boolean).join("/") + "/";
-      const extensions = ["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"];
-      let files = [];
-      let treeError = null;
+      const extensions = new Set(["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"]);
+      const isAudioFile = file => file && file.path && file.path.startsWith(prefix) &&
+        extensions.has(String(file.path).split(".").pop().toLowerCase());
+      const useBundledCatalog = owner === "shekmohammedirfan" &&
+        repo === "MSMIMUSIC" && branch === "main" && prefix === "MSMI_SONG/";
+      const catalogCacheKey = "msmi-catalog-v1:" + owner + "/" + repo + "/" + branch + "/" + folder;
+      const previousCatalogPaths = new Set();
 
-      // Reuse the tiny local catalog immediately on repeat visits. The website
-      // can paint the song list without waiting for GitHub's recursive tree API.
-      // Manual Refresh still checks GitHub live for newly uploaded songs.
-      const useBundledCatalog = owner === "shekmohammedirfan" && repo === "MSMIMUSIC" && branch === "main" && prefix === "MSMI_SONG/";
-      const catalogCacheKey = `msmi-catalog-v1:${owner}/${repo}/${branch}/${folder}`;
-      let catalogLoadedFromCache = false;
-      if (!forceRemote && useBundledCatalog) {
+      try {
+        const oldCatalog = JSON.parse(localStorage.getItem(catalogCacheKey) || "null");
+        (oldCatalog?.songs || []).forEach(item => {
+          if (item?.path) previousCatalogPaths.add(item.path);
+        });
+      } catch {}
+
+      let files = [];
+
+      // Paint immediately from the local catalog. Never wait for GitHub's
+      // folder/tree API before the first playable songs appear.
+      if (useBundledCatalog) {
         try {
           const cachedCatalog = JSON.parse(localStorage.getItem(catalogCacheKey) || "null");
-          if (Array.isArray(cachedCatalog?.songs) && cachedCatalog.songs.length) {
-            files = cachedCatalog.songs.filter(item =>
-              item.path && item.path.startsWith(prefix) &&
-              extensions.includes(item.path.split(".").pop().toLowerCase())
-            );
-            catalogLoadedFromCache = files.length > 0;
+          if (Array.isArray(cachedCatalog?.songs)) {
+            files = cachedCatalog.songs.filter(isAudioFile);
           }
         } catch (error) {
           console.warn("Cached music catalog could not be read:", error);
         }
 
-        if (!catalogLoadedFromCache) {
+        if (!files.length) {
           const inlineCatalog = document.getElementById("msmi-inline-catalog");
           if (inlineCatalog?.textContent) {
             try {
               const manifestData = JSON.parse(inlineCatalog.textContent);
-              files = (manifestData.songs || []).filter(item => {
-                if (!item.path || !item.path.startsWith(prefix)) return false;
-                return extensions.includes(item.path.split(".").pop().toLowerCase());
-              });
-              catalogLoadedFromCache = files.length > 0;
+              files = (manifestData.songs || []).filter(isAudioFile);
             } catch (error) {
               console.warn("Inline music catalog could not be read:", error);
             }
           }
         }
+      }
 
-        if (!catalogLoadedFromCache) {
+      // Non-bundled repositories can use the generated manifest as the
+      // first source too. This is smaller/faster than the recursive tree API.
+      if (!files.length) {
+        try {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 4500);
+          let response;
           try {
-            const manifestResponse = await fetch("music-library.json", { cache: "force-cache" });
-            if (manifestResponse.ok) {
-              const manifestData = await manifestResponse.json();
-              files = (manifestData.songs || []).filter(item => {
-                if (!item.path || !item.path.startsWith(prefix)) return false;
-                return extensions.includes(item.path.split(".").pop().toLowerCase());
-              });
-            }
-          } catch (error) {
-            console.warn("Fast music catalog unavailable; checking GitHub.", error);
+            response = await fetch("music-library.json", {
+              cache: "force-cache",
+              signal: controller.signal
+            });
+          } finally {
+            clearTimeout(timeout);
           }
+          if (response.ok) {
+            const manifestData = await response.json();
+            files = (manifestData.songs || []).filter(isAudioFile);
+          }
+        } catch (error) {
+          console.info("Music manifest unavailable; trying the public GitHub folder.", error);
         }
       }
 
-      if (navigator.onLine) {
+      // First-run fallback only. In normal operation the inline/local manifest
+      // is enough to render the full library without a network round trip.
+      if (!files.length && navigator.onLine) {
         try {
-          files = await fetchGitHubMusicFolderFiles();
-          if (!files.length) throw new Error("No supported audio files were found in the configured GitHub folder.");
+          files = (await fetchGitHubMusicFolderFiles()).filter(isAudioFile);
         } catch (folderError) {
-          treeError = folderError;
-          console.warn("GitHub folder listing unavailable; trying the recursive tree.", folderError);
-          try {
-            const response = await fetch(api, { cache: "no-store" });
-            if (!response.ok) throw new Error("GitHub API " + response.status);
-            const data = await response.json();
-            files = (data.tree || []).filter(item => {
-              if (item.type !== "blob" || !item.path.startsWith(prefix)) return false;
-              return extensions.includes(item.path.split(".").pop().toLowerCase());
-            });
-          } catch (error) {
-            treeError = error;
-            console.warn("GitHub tree API unavailable; trying the music manifest.", error);
-          }
+          console.warn("GitHub folder listing unavailable:", folderError);
         }
       }
 
       if (!files.length) {
-        const manifestResponse = await fetch("music-library.json", { cache: "no-store" });
-        if (!manifestResponse.ok) {
-          throw treeError || new Error(`Music catalog unavailable (HTTP ${manifestResponse.status})`);
+        if (!navigator.onLine) {
+          await restoreOfflineLibrary();
+          return;
         }
-        const manifestData = await manifestResponse.json();
-        files = (manifestData.songs || []).filter(item => {
-          if (!item.path || !item.path.startsWith(prefix)) return false;
-          return extensions.includes(item.path.split(".").pop().toLowerCase());
-        });
+        throw new Error("The music catalog is empty or unavailable. Check music-library.json and the GitHub MSMI_SONG folder.");
       }
 
-      if (useBundledCatalog && files.length) {
-        try {
-          localStorage.setItem(catalogCacheKey, JSON.stringify({
-            songs: files.map(file => ({
-              path: file.path,
-              size: Number(file.size || 0),
-              sha: file.sha || ""
-            }))
-          }));
-        } catch (error) {
-          console.warn("Could not cache the music catalog:", error);
-        }
-      }
+      // Remove duplicate paths while preserving the published catalog order.
+      const seenPaths = new Set();
+      files = files.filter(file => {
+        if (!isAudioFile(file) || seenPaths.has(file.path)) return false;
+        seenPaths.add(file.path);
+        return true;
+      });
 
-      const uploadedRows = await fetchUploadedSongRows();
-      if (!files.length && !uploadedRows.length) throw new Error("No playable songs were found in the music library.");
+      try {
+        localStorage.setItem(catalogCacheKey, JSON.stringify({
+          songs: files.map(file => ({
+            path: file.path,
+            size: Number(file.size || 0),
+            sha: file.sha || ""
+          }))
+        }));
+      } catch (error) {
+        console.warn("Could not cache the music catalog:", error);
+      }
 
       let recentAddedMap = {};
-      try { recentAddedMap = JSON.parse(localStorage.getItem("msmi-recent-added") || "{}"); } catch {}
-      tracks = files.map((file, index) => {
-        const filename = file.path.split("/").pop();
+      try {
+        recentAddedMap = JSON.parse(localStorage.getItem("msmi-recent-added") || "{}");
+      } catch {}
 
+      tracks = files.map((file, index) => {
+        const filename = String(file.path).split("/").pop();
         return {
           addedAt: Number(recentAddedMap[file.path] || 0),
           id: index,
@@ -890,86 +876,89 @@
         };
       });
 
-      uploadedRows.forEach(row => tracks.push(uploadedSongToTrack(row)));
-      const newlyDiscoveredGithubTracks = tracks.filter(track =>
-        !track.storagePath && !previousCatalogPaths.has(track.path)
-      );
-      if (previousCatalogPaths.size && newlyDiscoveredGithubTracks.length) {
-        rememberRecentlyAdded(newlyDiscoveredGithubTracks);
-      }
-      // Apply locally cached published movie groups before the first render;
-      // refresh from Supabase after the cached library is already visible.
+      const newPaths = tracks.filter(track => !previousCatalogPaths.has(track.path));
+      if (previousCatalogPaths.size && newPaths.length) rememberRecentlyAdded(newPaths);
+
+      // Render the album-first Discover view before loading tags/artwork or
+      // requesting any remote directory listing.
       const albumGroupsReady = loadAlbumGroupMappings(tracks);
-
       restorePlaybackState();
-      renderTracks(tracks);
       updateCounts();
-      // Show playable tracks immediately; ID3 tags and artwork continue in the background.
-      hideLoading();
-
-      if (!tracks.length) {
-        setText("#connection-status", "NO MUSIC FOUND");
-        return;
-      }
-
-      // Restore all cached metadata with one IndexedDB read.
-      const cachedMetadata = await getCachedMetadataBatch(tracks);
-      const uncached = [];
-      tracks.forEach(track => {
-        const cached = cachedMetadata.get(metadataCacheKey(track));
-        const useful = cached && cached.album && cached.album !== "Unknown Album";
-        if (useful) Object.assign(track, cached, { metadataLoaded: true, metadataCached: true });
-        else uncached.push(track);
-      });
-
-      const githubUncached = uncached.filter(track => !track.storagePath);
-      metadataReadCount = 0;
-      metadataReadTotal = githubUncached.length;
       renderCurrentView();
+      hideLoading();
+      setText("#connection-status", "MUSIC READY · " + tracks.length + " SONGS");
 
-      // Metadata loads in parallel batches after playable songs are displayed.
-      if (githubUncached.length) {
-        const available = await loadTagReader();
+      // Upgrade visible album titles/artwork in the background. The user can
+      // play immediately while ID3 tags are read and cached progressively.
+      (async () => {
+        const cachedMetadata = await getCachedMetadataBatch(tracks);
+        const uncached = [];
+        tracks.forEach(track => {
+          const cached = cachedMetadata.get(metadataCacheKey(track));
+          if (cached && cached.album && cached.album !== "Unknown Album") {
+            Object.assign(track, cached, { metadataLoaded: true, metadataCached: true });
+          } else {
+            uncached.push(track);
+          }
+        });
+
+        if (currentView === "all") renderCurrentView();
+        await albumGroupsReady;
+
+        const githubUncached = uncached.filter(track => !track.storagePath);
+        metadataReadCount = 0;
+        metadataReadTotal = githubUncached.length;
+        const available = githubUncached.length ? await loadTagReader() : false;
+
         if (available && !skipMetadataScan) {
-          const batchSize = 6;
-          for (let i = 0; i < githubUncached.length; i += batchSize) {
+          const batchSize = 10;
+          for (let index = 0; index < githubUncached.length; index += batchSize) {
             if (skipMetadataScan) break;
-            const batch = githubUncached.slice(i, i + batchSize);
+            const batch = githubUncached.slice(index, index + batchSize);
             await Promise.all(batch.map(async track => {
               await readMetadata(track, null);
               metadataReadCount++;
             }));
             if (currentView !== "admin" && currentView !== "search") renderCurrentView();
-            setText("#connection-status", `LOADING ALBUM DETAILS · ${metadataReadCount}/${metadataReadTotal}`);
+            setText("#connection-status", "ALBUM ART & DETAILS · " +
+              metadataReadCount + "/" + metadataReadTotal);
           }
-        } else if (!available) {
-          console.warn("Album metadata reader could not be loaded.");
         }
-      }
-      await albumGroupsReady;
-      metadataReadTotal = 0;
-      updateCounts();
-      renderCurrentView();
-      setText("#connection-status", "MUSIC LIBRARY READY");
 
-      const cachedCount = tracks.filter(track => track.metadataCached).length;
-      const albumCount = getAlbums().filter(album => album.name !== "Unknown Album").length;
-      console.log("MSMI MUSIC scan:", {
-        songs: tracks.length,
-        albums: albumCount,
-        metadataCached: cachedCount,
-        albumArt: tracks.filter(track => track.art).length,
-        fullSongsDownloadedAtStartup: 0
+        metadataReadTotal = 0;
+        updateCounts();
+        if (currentView !== "admin") renderCurrentView();
+        setText("#connection-status", "MUSIC READY · " + tracks.length + " SONGS");
+        console.log("MSMI MUSIC library ready:", {
+          songs: tracks.length,
+          albums: getAlbums().length,
+          backgroundMetadata: githubUncached.length
+        });
+      })().catch(error => {
+        console.warn("Background music details could not be completed:", error);
+        setText("#connection-status", "MUSIC READY · " + tracks.length + " SONGS");
       });
 
+      // Keep the argument for older callers, but remote synchronization is
+      // now handled separately so it never blocks Discover's first render.
+      if (forceRemote) refreshLibraryInBackground(true);
     } catch (error) {
       console.error("Library scan failed:", error);
       if (!navigator.onLine) {
-        try { await restoreOfflineLibrary(); }
-        catch (offlineError) { console.error("Offline library restore failed:", offlineError); toast("Could not open offline music storage."); }
+        try {
+          await restoreOfflineLibrary();
+        } catch (offlineError) {
+          console.error("Offline library restore failed:", offlineError);
+          toast("Could not open offline music storage.");
+        }
       } else {
         setText("#connection-status", "LIBRARY ERROR");
-        toast(error.message || "Could not load music.");
+        const container = $("#track-list");
+        if (container) {
+          container.innerHTML = '<div class="empty-state"><h3>Music could not be opened</h3><p>' +
+            escapeHTML(error.message || "Please try again.") +
+            '</p><button type="button" class="primary-button" id="empty-refresh">RETRY</button></div>';
+        }
       }
     } finally {
       scanning = false;
@@ -1209,24 +1198,6 @@
           </div>
         </div>
       `);
-    }
-
-    const topbar = $(".topbar");
-    if (topbar && !$("#msmi-user-label")) {
-      const userLabel = document.createElement("div");
-      userLabel.className = "msmi-user-label";
-      userLabel.id = "msmi-user-label";
-      userLabel.textContent = `${profile.username}${isAdmin ? " · ADMIN" : ""}`;
-      topbar.appendChild(userLabel);
-    }
-    if (topbar && !$("#msmi-logout")) {
-      const logoutButton = document.createElement("button");
-      logoutButton.type = "button";
-      logoutButton.className = "logout-button";
-      logoutButton.id = "msmi-logout";
-      logoutButton.textContent = "Sign out";
-      logoutButton.setAttribute("aria-label", "Sign out of MSMI MUSIC");
-      topbar.appendChild(logoutButton);
     }
 
     if (!$("#expanded-player")) {
@@ -2538,8 +2509,10 @@
 
     // Android WebView must use the native HTML media pipeline. Do not wait
     // for Web Audio or IndexedDB while the user's Play tap is still active.
-    if (!IS_ANDROID_APP) {
+    if (!IS_ANDROID_APP && audioPreset !== "original") {
       ensureAudioProcessing();
+      await resumeAudioProcessing();
+    } else if (!IS_ANDROID_APP && audioSourceNode) {
       await resumeAudioProcessing();
     }
 
@@ -2603,9 +2576,11 @@
       console.error("Audio playback error:", error);
 
       // jsDelivr is primary on Android. Retry GitHub Raw if the CDN fails.
-      if (IS_ANDROID_APP && !offlineURL && !track.androidRawRetried) {
-        track.androidRawRetried = true;
-        const fallbackURL = githubRawFileURL(track);
+      if (!offlineURL && !track.streamFallbackRetried) {
+        track.streamFallbackRetried = true;
+        const fallbackURL = audio.currentSrc.includes("cdn.jsdelivr.net")
+          ? githubRawFileURL(track)
+          : cdnFileURL(track);
         if (fallbackURL && fallbackURL !== playbackURL) {
           try {
             setText("#connection-status", "RETRYING MUSIC STREAM");
@@ -4236,74 +4211,89 @@
   function renderDiscover() {
     const container = $("#track-list");
     if (!container) return;
-    const albums = getAlbums();
-    const recentAlbums = albums.filter(album => album.latestAddedAt > 0)
-      .sort((a, b) => b.latestAddedAt - a.latestAddedAt).slice(0, 8);
 
-    function renderAlbumCards(list) {
-      return list.map(album => {
-        const index = albums.indexOf(album);
-        const saved = album.tracks.filter(track => offlineDownloadedPaths.has(track.path)).length;
-        const playing = !audio.paused && album.tracks.some(track => track.path === tracks[currentIndex]?.path);
-        const artwork = album.art
-          ? '<img src="' + escapeHTML(album.art) + '" alt="" loading="lazy" decoding="async">'
-          : '<span class="discover-album-fallback">♫</span>';
-        return '<button class="discover-album-card album-first-card" data-album-index="' + index + '" type="button">' +
-          '<span class="discover-album-art">' + artwork +
-          (playing ? '<i class="album-card-playing">NOW PLAYING</i>' : '') + '</span>' +
-          '<strong>' + escapeHTML(album.name) + '</strong>' +
-          '<small class="discover-album-song-title">' + escapeHTML(album.tracks[0]?.name || "Song title unavailable") + '</small>' +
-          '<small>' + escapeHTML(album.artist || 'Various Artists') + '</small>' +
-          '<span class="album-card-meta">' + album.tracks.length + ' SONGS · OFFLINE ' +
-          saved + '/' + album.tracks.length + '</span></button>';
-      }).join('');
-    }
+    const albums = getAlbums();
+    const mode = discoverLayout === "songs" ? "songs" : "albums";
+    const modeButtons =
+      '<div class="discover-view-switch" role="group" aria-label="Discover view">' +
+        '<button type="button" data-discover-layout="albums" class="' + (mode === "albums" ? "active" : "") + '">▦ ALBUM VIEW</button>' +
+        '<button type="button" data-discover-layout="songs" class="' + (mode === "songs" ? "active" : "") + '">☷ SONG LIST</button>' +
+      '</div>';
+
+    const albumCards = albums.map((album, index) => {
+      const saved = album.tracks.filter(track => offlineDownloadedPaths.has(track.path)).length;
+      const playing = !audio.paused && album.tracks.some(track => track.path === tracks[currentIndex]?.path);
+      const artwork = album.art
+        ? '<img src="' + escapeHTML(album.art) + '" alt="" loading="lazy" decoding="async">'
+        : '<span class="discover-album-fallback">♫</span>';
+      const previews = album.tracks.slice(0, 3).map(track =>
+        '<span class="album-song-preview">' + escapeHTML(track.name || filenameTitle(track.filename)) + '</span>'
+      ).join("");
+      return '<button class="discover-album-card album-first-card" data-album-index="' + index + '" type="button">' +
+        '<span class="discover-album-art">' + artwork +
+        (playing ? '<i class="album-card-playing">NOW PLAYING</i>' : '') + '</span>' +
+        '<strong>' + escapeHTML(album.name) + '</strong>' +
+        '<small class="discover-album-song-title">' + escapeHTML(album.tracks[0]?.name || "Song title unavailable") + '</small>' +
+        '<small>' + escapeHTML(album.artist || "Various Artists") + '</small>' +
+        '<span class="album-song-previews">' + previews + '</span>' +
+        '<span class="album-card-meta">' + album.tracks.length + ' TRACKS · OFFLINE ' +
+        saved + '/' + album.tracks.length + '</span></button>';
+    }).join("");
+
+    const songList = (() => {
+      let list = [...tracks];
+      if (discoverSort === "saved") list = list.filter(track => offlineDownloadedPaths.has(track.path));
+      else if (discoverSort === "not-saved") list = list.filter(track => !offlineDownloadedPaths.has(track.path));
+      if (discoverSort === "title-asc") {
+        list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+      } else if (discoverSort === "added-asc") {
+        list.sort((a, b) => Number(a.addedAt || 0) - Number(b.addedAt || 0));
+      } else {
+        list.sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0) ||
+          (a.name || "").localeCompare(b.name || ""));
+      }
+      return list.map(track => {
+        const index = tracks.indexOf(track);
+        return '<div class="discover-song-row">' +
+          '<button type="button" class="discover-song-play" data-play-index="' + index + '">' +
+          '<span class="discover-song-thumb">' +
+          (track.art ? '<img src="' + escapeHTML(track.art) + '" alt="" loading="lazy">' : '♫') + '</span>' +
+          '<span class="discover-song-copy"><strong>' + escapeHTML(track.name || filenameTitle(track.filename)) + '</strong>' +
+          '<small>' + escapeHTML(track.movieTitle || track.album || "Unknown Movie / Album") + ' · ' +
+          escapeHTML(track.artist || "Unknown Artist") + '</small></span></button>' +
+          '<span class="discover-song-state">' + offlineStatusMarkup(track) + '</span>' +
+          '<button type="button" class="discover-save-inline" data-save-track="' + index + '" ' +
+          'aria-label="Save ' + escapeHTML(track.name) + ' offline">⇩</button></div>';
+      }).join("");
+    })();
 
     container.classList.remove("discover-list-view");
     container.classList.add("discover-album-first");
-    const recentBlock = recentAlbums.length
-      ? '<section class="discover-section recently-added-section">' +
-        '<div class="discover-section-heading"><div><span class="eyebrow">LATEST FROM GITHUB</span><h2>Recently Added</h2></div>' +
-        '<span>' + recentAlbums.length + ' albums</span></div>' +
-        '<div class="discover-album-grid album-first-grid">' + renderAlbumCards(recentAlbums) + '</div></section>'
-      : '';
-
     container.innerHTML =
-      '<div class="discover-view-toolbar album-first-toolbar"><div><span class="eyebrow">YOUR COMPLETE COLLECTION</span>' +
-      '<h2>Albums & Movies</h2><p>Open any album to see every song, its movie name and individual offline status.</p></div>' +
-      '<span class="discover-total-count">' + tracks.length + ' songs · ' + albums.length + ' albums</span></div>' +
-      '<section class="discover-section discover-all-songs"><div class="discover-section-heading"><div><span class="eyebrow">EVERY TRACK IN YOUR LIBRARY</span><h2>All Songs</h2></div>' +
-      '<select id="discover-song-filter" class="discover-song-filter" aria-label="Sort and filter songs">' +
-      '<option value="added-desc"' + (discoverSort === "added-desc" ? " selected" : "") + '>Added date · newest first</option>' +
-      '<option value="added-asc"' + (discoverSort === "added-asc" ? " selected" : "") + '>Added date · oldest first</option>' +
-      '<option value="title-asc"' + (discoverSort === "title-asc" ? " selected" : "") + '>Title · A to Z</option>' +
-      '<option value="saved"' + (discoverSort === "saved" ? " selected" : "") + '>Saved offline songs</option>' +
-      '<option value="not-saved"' + (discoverSort === "not-saved" ? " selected" : "") + '>Not saved offline</option></select></div>' +
-      '<div class="discover-song-list">' + (() => {
-        let list = [...tracks];
-        if (discoverSort === "saved") list = list.filter(track => offlineDownloadedPaths.has(track.path));
-        else if (discoverSort === "not-saved") list = list.filter(track => !offlineDownloadedPaths.has(track.path));
-        if (discoverSort === "title-asc") list.sort((a,b) => (a.name || "").localeCompare(b.name || ""));
-        else if (discoverSort === "added-asc") list.sort((a,b) => Number(a.addedAt || 0) - Number(b.addedAt || 0));
-        else list.sort((a,b) => Number(b.addedAt || 0) - Number(a.addedAt || 0) || (a.name || "").localeCompare(b.name || ""));
-        return list.map(track => {
-          const index = tracks.indexOf(track);
-          return '<div class="discover-song-row"><button type="button" class="discover-song-play" data-play-index="' + index + '">' +
-            '<span class="discover-song-thumb">' + (track.art ? '<img src="' + escapeHTML(track.art) + '" alt="" loading="lazy">' : '♫') + '</span>' +
-            '<span class="discover-song-copy"><strong>' + escapeHTML(track.name || filenameTitle(track.filename)) + '</strong>' +
-            '<small>' + escapeHTML(track.album || "Unknown Movie / Album") + ' · ' + escapeHTML(track.artist || "Unknown Artist") + '</small></span></button>' +
-            '<span class="discover-song-state">' + offlineStatusMarkup(track) + '</span></div>';
-        }).join("");
-      })() + '</div></section>' +
-      recentBlock +
-      '<section class="discover-section all-albums-section"><div class="discover-section-heading">' +
-      '<div><span class="eyebrow">BROWSE THE FULL LIBRARY</span><h2>All Albums</h2></div>' +
-      '<span>' + albums.length + ' collections</span></div>' +
-      (albums.length
-        ? '<div class="discover-album-grid album-first-grid">' + renderAlbumCards(albums) + '</div>'
-        : '<div class="empty-state"><h3>No music found</h3><p>Use Sync latest songs to refresh the GitHub library.</p></div>') +
-      '</section>';
-    setText("#track-count", String(albums.length));
+      '<div class="discover-topline"><div><span class="eyebrow">YOUR COMPLETE COLLECTION</span>' +
+      '<h2>Discover <span class="discover-count">' + tracks.length + ' SONGS</span></h2></div>' +
+      modeButtons + '</div>' +
+      (mode === "albums"
+        ? '<section class="discover-section all-albums-section">' +
+          '<div class="discover-section-heading"><div><span class="eyebrow">BROWSE BY MOVIE / ALBUM</span>' +
+          '<h2>All Albums</h2></div><span>' + albums.length + ' collections</span></div>' +
+          (albums.length
+            ? '<div class="discover-album-grid album-first-grid">' + albumCards + '</div>'
+            : '<div class="empty-state"><h3>No albums found</h3><p>Your music library is still being indexed.</p></div>') +
+          '</section>'
+        : '<section class="discover-section discover-all-songs">' +
+          '<div class="discover-section-heading"><div><span class="eyebrow">EVERY TRACK</span><h2>All Songs</h2></div>' +
+          '<select id="discover-song-filter" class="discover-song-filter" aria-label="Sort and filter songs">' +
+          '<option value="added-desc"' + (discoverSort === "added-desc" ? " selected" : "") + '>Recently added</option>' +
+          '<option value="added-asc"' + (discoverSort === "added-asc" ? " selected" : "") + '>Oldest first</option>' +
+          '<option value="title-asc"' + (discoverSort === "title-asc" ? " selected" : "") + '>Title A–Z</option>' +
+          '<option value="saved"' + (discoverSort === "saved" ? " selected" : "") + '>Saved offline</option>' +
+          '<option value="not-saved"' + (discoverSort === "not-saved" ? " selected" : "") + '>Not saved offline</option></select></div>' +
+          '<div class="discover-song-list">' +
+          (songList || '<div class="empty-state"><h3>No songs match</h3><p>Change the sort or filter to see more music.</p></div>') +
+          '</div></section>');
+
+    setText("#track-count", String(tracks.length));
   }
 
   function renderAlbumDetail(album) {
@@ -4531,12 +4521,6 @@
         return;
       }
 
-      if (target.closest("#msmi-logout")) {
-        if (typeof window.MSMI_LOGOUT === "function") await window.MSMI_LOGOUT();
-        else toast("Logout is not available. Refresh and try again.");
-        return;
-      }
-
       const registrationCodeAction = target.closest("[data-registration-code-action]");
       if (registrationCodeAction && isAdmin) {
         await handleRegistrationCodeAction(registrationCodeAction.dataset.registrationCodeAction);
@@ -4741,7 +4725,8 @@
 
       const discoverLayoutButton = target.closest("[data-discover-layout]");
       if (discoverLayoutButton) {
-        discoverLayout = discoverLayoutButton.dataset.discoverLayout === "list" ? "list" : "grid";
+        discoverLayout = discoverLayoutButton.dataset.discoverLayout === "songs" ? "songs" : "albums";
+        try { localStorage.setItem("msmi-discover-layout", discoverLayout); } catch {}
         renderDiscover();
         return;
       }
@@ -4887,7 +4872,10 @@
       }
       if (target.closest("#settings-save")) saveSettings();
       if (target.closest("#refresh-button") ||
-          target.closest("#empty-refresh")) scanLibrary(true);
+          target.closest("#empty-refresh")) {
+        setText("#connection-status", "SYNCING MUSIC LIBRARY");
+        refreshLibraryInBackground(true);
+      }
 
       if (target.closest("#explore-button")) {
         $("#library-section")?.scrollIntoView({ behavior: "smooth" });
@@ -5048,17 +5036,20 @@
     });
 
     $("#search")?.addEventListener("input", event => {
-      const query = event.target.value.trim().toLowerCase();
-
+      const query = event.target.value.trim().toLocaleLowerCase();
+      if (!query) {
+        currentView = "all";
+        setText("#view-title", "Discover");
+        renderCurrentView();
+        return;
+      }
       currentView = "search";
-
       const results = tracks.filter(track =>
-        [track.name, track.artist, track.album, track.year]
-          .join(" ").toLowerCase().includes(query)
+        [track.name, track.artist, track.album, track.movieTitle, track.year]
+          .join(" ").toLocaleLowerCase().includes(query)
       );
-
       renderTracks(results);
-      setText("#view-title", query ? "Search Results" : "All Tracks");
+      setText("#view-title", "Search · " + results.length);
     });
 
     document.querySelectorAll("[data-filter]").forEach(button => {
@@ -5138,11 +5129,14 @@
       // If the Android CDN stream fails after play() has already returned,
       // retry the same song once from GitHub Raw.
       const track = tracks[currentIndex];
-      if (IS_ANDROID_APP && track && !offlineObjectURLs.has(track.path) &&
-          !track.androidRawRetried) {
-        const fallbackURL = githubRawFileURL(track);
+      if (track && !offlineObjectURLs.has(track.path) &&
+          !track.streamFallbackRetried) {
+        track.streamFallbackRetried = true;
+        const fallbackURL = audio.currentSrc.includes("cdn.jsdelivr.net")
+          ? githubRawFileURL(track)
+          : cdnFileURL(track);
         if (fallbackURL && fallbackURL !== audio.currentSrc) {
-          track.androidRawRetried = true;
+          track.streamFallbackRetried = true;
           audio.pause();
           audio.src = fallbackURL;
           audio.load();
@@ -5191,12 +5185,12 @@
       return;
     }
 
-    loadSettings();
     loadFavorites();
     try {
-      audioPreset = localStorage.getItem("msmi-audio-preset") || "balanced";
-    } catch {}
-    audio.preload = "none";
+      audioPreset = localStorage.getItem("msmi-audio-preset") || "original";
+      discoverLayout = localStorage.getItem("msmi-discover-layout") === "songs" ? "songs" : "albums";
+    } catch { discoverLayout = "albums"; }
+    audio.preload = "metadata";
     audio.setAttribute("playsinline", "");
     if (!IS_ANDROID_APP) audio.crossOrigin = "anonymous";
     else audio.removeAttribute("crossorigin");
@@ -5207,23 +5201,6 @@
     applyResponsiveMode();
     window.addEventListener("resize", applyResponsiveMode, { passive: true });
     window.addEventListener("orientationchange", applyResponsiveMode, { passive: true });
-
-    const verifyAccountAccess = async () => {
-      if (!profile.id || !supabase) return;
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("status")
-        .eq("id", profile.id)
-        .maybeSingle();
-      if (!error && data && data.status !== "approved") {
-        toast(data.status === "blocked" ? "Your account has been blocked by admin." : "Your account access is no longer active.");
-        if (typeof window.MSMI_LOGOUT === "function") await window.MSMI_LOGOUT();
-      }
-    };
-    window.addEventListener("focus", verifyAccountAccess);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) verifyAccountAccess();
-    });
 
     // Keep idle browsing light; the selected track switches to auto preload.
     audio.preload = "metadata";
@@ -5236,8 +5213,6 @@
     setText("#connection-status", navigator.onLine ? "CONNECTED" : "OFFLINE MODE · LOCAL MUSIC");
     window.addEventListener("online", () => setText("#connection-status", "CONNECTED"));
     window.addEventListener("offline", () => setText("#connection-status", "OFFLINE MODE · LOCAL MUSIC"));
-    setText("#msmi-user-label",
-      `${profile.username}${isAdmin ? " · ADMIN" : ""}`);
 
     scanLibrary().finally(() => refreshLibraryInBackground(true));
     startBackgroundLibraryRefresh();
