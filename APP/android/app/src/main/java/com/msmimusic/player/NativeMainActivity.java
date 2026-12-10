@@ -716,6 +716,7 @@ public final class NativeMainActivity extends Activity {
         if (shuffle) Collections.shuffle(playable);
         ArrayList<MediaItem> items = new ArrayList<>();
         for (Song song : playable) {
+            if (offlineMode && !song.isSaved()) continue;
             String source = song.isSaved() ? Uri.fromFile(song.localFile()).toString() : song.url;
             MediaMetadata metadata = new MediaMetadata.Builder()
                     .setTitle(song.title)
@@ -906,12 +907,26 @@ public final class NativeMainActivity extends Activity {
         albums.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
     }
 
+    private Song songFromJson(JSONObject o) {
+        Song song = new Song();
+        song.path = o.optString("path");
+        song.title = o.optString("title");
+        song.artist = o.optString("artist", "Unknown Artist");
+        song.movie = o.optString("movie", "Unassigned");
+        song.art = o.optString("art");
+        song.url = o.optString("url");
+        song.localPath = o.optString("localPath");
+        song.size = o.optLong("size");
+        song.recent = o.optBoolean("recent", false);
+        return song;
+    }
+
     private void loadCachedCatalog() {
         try {
             JSONArray saved = new JSONArray(preferences.getString(CATALOG_KEY, "[]"));
             for (int i = 0; i < saved.length(); i++) {
                 JSONObject row = saved.optJSONObject(i);
-                if (row != null) songs.add(Song.fromJson(row));
+                if (row != null) songs.add(songFromJson(row));
             }
             buildAlbums();
         } catch (Exception ignored) {}
@@ -1197,6 +1212,7 @@ public final class NativeMainActivity extends Activity {
         String url = "";
         String localPath = "";
         long size;
+        boolean recent;
 
         boolean isSaved() {
             return !localPath.isEmpty() && new File(localPath).isFile();
@@ -1214,9 +1230,5 @@ public final class NativeMainActivity extends Activity {
             return o;
         }
 
-        static Song fromJson(JSONObject o) {
-            NativeMainActivity activity = null;
-            return null;
-        }
     }
 }
