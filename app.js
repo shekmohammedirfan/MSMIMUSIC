@@ -2964,6 +2964,58 @@
       '<section class="admin-uploaded-library"><div class="admin-library-heading"><h3>Uploaded songs</h3><span>' +
         (result.data || []).length + ' files</span></div><div id="admin-uploaded-song-list" class="admin-uploaded-song-list"></div></section>';
 
+
+    // Admin-only album builder: select existing GitHub/Supabase tracks, assign
+    // a movie title, and publish the grouped album to Discover for all users.
+    const groupPanel = document.createElement("section");
+    groupPanel.className = "admin-album-group-panel";
+    groupPanel.innerHTML =
+      '<div class="eyebrow">PUBLISH MOVIE ALBUMS</div>' +
+      '<h3>Group songs into an album</h3>' +
+      '<p>Select songs from the complete library, set the movie name, then publish the group to Discover.</p>' +
+      '<form id="admin-album-group-form" class="msmi-form">' +
+        '<div class="admin-upload-fields">' +
+          '<div><label for="admin-movie-title">MOVIE / ALBUM NAME</label><input id="admin-movie-title" name="movie_title" maxlength="180" placeholder="e.g. Jailer" required></div>' +
+          '<div><label for="admin-group-artist">ARTIST</label><input id="admin-group-artist" name="artist" maxlength="180" placeholder="Various Artists"></div>' +
+        '</div>' +
+        '<label for="admin-group-artwork">ALBUM ARTWORK URL (OPTIONAL)</label><input id="admin-group-artwork" name="artwork_url" type="url" placeholder="https://...">' +
+        '<label class="admin-publish-toggle"><input name="published" type="checkbox" checked> PUBLISH THIS ALBUM IN DISCOVER</label>' +
+        '<div class="admin-group-selection-head"><strong>Choose songs</strong><span id="admin-group-selected-count">0 selected · ' + tracks.length + ' available</span></div>' +
+        '<input id="admin-album-group-search" type="search" placeholder="Search song, artist or current movie...">' +
+        '<div class="admin-group-selection-actions"><button type="button" class="text-button" data-admin-group-select-all>SELECT ALL RESULTS</button><button type="button" class="text-button" data-admin-group-clear>CLEAR SELECTION</button></div>' +
+        '<div id="admin-group-track-list" class="admin-group-track-list"></div>' +
+        '<button type="submit" class="primary-button msmi-form-submit" id="admin-album-group-submit">SAVE & PUBLISH ALBUM</button>' +
+        '<small class="admin-upload-status">Run supabase_music_album_groups.sql once in Supabase SQL Editor before publishing groups.</small>' +
+      '</form>';
+    content.insertBefore(groupPanel, content.querySelector(".admin-uploaded-library"));
+    const groupList = groupPanel.querySelector("#admin-group-track-list");
+    tracks.forEach((track, index) => {
+      const row = document.createElement("label");
+      row.className = "admin-group-track-row";
+      row.dataset.adminGroupRow = "true";
+      row.dataset.search = [track.name, track.artist, track.movieTitle, track.album].join(" ").toLowerCase();
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.dataset.adminGroupTrack = String(index);
+      const copy = document.createElement("span");
+      copy.className = "admin-group-track-copy";
+      const title = document.createElement("strong");
+      title.textContent = track.name || track.filename || "Untitled song";
+      const movie = document.createElement("small");
+      movie.textContent = (track.movieTitle || track.album || "No movie assigned") +
+        " · " + (track.artist || "Unknown Artist");
+      copy.append(title, movie);
+      const state = document.createElement("span");
+      state.className = "admin-group-track-status";
+      state.textContent = offlineDownloadedPaths.has(track.path) ? "✓ SAVED" : "STREAMING";
+      row.append(checkbox, copy, state);
+      groupList.appendChild(row);
+    });
+    if (!tracks.length) {
+      groupList.innerHTML = '<div class="admin-empty-state"><h3>Library is empty</h3><p>Refresh the music library before grouping songs.</p></div>';
+    }
+    updateAdminGroupSelectionCount();
+
     const list = content.querySelector("#admin-uploaded-song-list");
     (result.data || []).forEach(song => {
       const row = document.createElement("article");
@@ -2986,6 +3038,53 @@
     });
     if (!result.data?.length) {
       list.innerHTML = '<div class="admin-empty-state"><h3>No admin uploads yet</h3><p>Your uploaded songs will appear here.</p></div>';
+    }
+  }
+
+
+  function updateAdminGroupSelectionCount() {
+    const list = document.querySelector("#admin-group-track-list");
+    const selected = list?.querySelectorAll("[data-admin-group-track]:checked").length || 0;
+    const total = list?.querySelectorAll("[data-admin-group-track]").length || 0;
+    setText("#admin-group-selected-count", selected + " selected · " + total + " available");
+  }
+
+  async function saveAdminAlbumGroup(form) {
+    if (!isAdmin || !supabase) { toast("Admin sign-in is required."); return; }
+    const movieTitle = form.querySelector('[name="movie_title"]')?.value.trim() || "";
+    const artist = form.querySelector('[name="artist"]')?.value.trim() || "Various Artists";
+    const artworkUrl = form.querySelector('[name="artwork_url"]')?.value.trim() || null;
+    const published = !!form.querySelector('[name="published"]')?.checked;
+    const chosen = [...form.querySelectorAll("[data-admin-group-track]:checked")]
+      .map(input => tracks[Number(input.dataset.adminGroupTrack)]).filter(Boolean);
+    if (!movieTitle) { toast("Enter a movie or album name."); return; }
+    if (!chosen.length) { toast("Select at least one song."); return; }
+    const rows = chosen.map(track => ({
+      song_path: track.path,
+      movie_title: movieTitle,
+      album_title: movieTitle,
+      artist,
+      artwork_url: artworkUrl,
+      published,
+      updated_by: profile.id
+    }));
+    const button = document.querySelector("#admin-album-group-submit");
+    if (button) { button.disabled = true; button.textContent = "SAVING ALBUM..."; }
+    try {
+      const result = await supabase.from("music_album_groups")
+        .upsert(rows, { onConflict: "song_path" });
+      if (result.error) throw result.error;
+      await loadAlbumGroupMappings(tracks);
+      updateCounts();
+      toast(chosen.length + " songs grouped under " + movieTitle + (published ? " and published." : " as a draft."));
+      if (currentView === "admin") await renderAdminRequests();
+      else renderCurrentView();
+    } catch (error) {
+      console.error("Admin movie album publishing failed:", error);
+      toast("Could not publish album. Check that supabase_music_album_groups.sql was run. " + (error.message || ""));
+    } finally {
+      const freshButton = document.querySelector("#admin-album-group-submit");
+      if (freshButton) { freshButton.disabled = false; freshButton.textContent = "SAVE & PUBLISH ALBUM"; }
     }
   }
 
@@ -3871,6 +3970,20 @@
         return;
       }
 
+      if (target.closest("[data-admin-group-select-all]")) {
+        document.querySelectorAll("#admin-group-track-list [data-admin-group-track]").forEach(input => {
+          if (!input.closest(".hidden")) input.checked = true;
+        });
+        updateAdminGroupSelectionCount();
+        return;
+      }
+      if (target.closest("[data-admin-group-clear]")) {
+        document.querySelectorAll("#admin-group-track-list [data-admin-group-track]").forEach(input => { input.checked = false; });
+        updateAdminGroupSelectionCount();
+        return;
+      }
+      if (target.closest("[data-admin-group-track]")) updateAdminGroupSelectionCount();
+
       const adminTab = target.closest("[data-admin-tab]");
       if (adminTab && isAdmin) {
         const tab = adminTab.dataset.adminTab;
@@ -4233,6 +4346,12 @@
     });
 
     document.addEventListener("input", event => {
+      if (event.target?.id === "admin-album-group-search") {
+        const term = event.target.value.trim().toLowerCase();
+        document.querySelectorAll("[data-admin-group-row]").forEach(row => {
+          row.classList.toggle("hidden", !row.dataset.search.includes(term));
+        });
+      }
       if (event.target?.id === "playlist-song-search") renderPlaylistSongPicker(event.target.value);
       if (event.target?.id === "admin-user-search") {
         const term = event.target.value.trim().toLowerCase();
@@ -4253,6 +4372,9 @@
       } else if (form.id === "admin-song-upload-form" && isAdmin) {
         event.preventDefault();
         await uploadAdminSong(form);
+      } else if (form.id === "admin-album-group-form" && isAdmin) {
+        event.preventDefault();
+        await saveAdminAlbumGroup(form);
       }
     });
 
