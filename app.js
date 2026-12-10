@@ -814,7 +814,7 @@
       if (githubUncached.length) {
         const available = await loadTagReader();
         if (available && !skipMetadataScan) {
-          const batchSize = 12;
+          const batchSize = 6;
           for (let i = 0; i < githubUncached.length; i += batchSize) {
             if (skipMetadataScan) break;
             const batch = githubUncached.slice(i, i + batchSize);
@@ -822,10 +822,7 @@
               await readMetadata(track, null);
               metadataReadCount++;
             }));
-            if (currentView === "albums") renderAlbums();
-            else if (currentView === "artists") renderArtists();
-            else if (currentView === "all") renderTracks(tracks);
-            else if (currentView === "album-detail" && currentAlbum) renderTracks(currentAlbum.tracks);
+            if (currentView !== "admin" && currentView !== "search") renderCurrentView();
             setText("#connection-status", `LOADING ALBUM DETAILS · ${metadataReadCount}/${metadataReadTotal}`);
           }
         } else if (!available) {
@@ -864,7 +861,7 @@
 
   async function refreshLibraryInBackground(force) {
     if (backgroundRefreshBusy || scanning || !navigator.onLine || !supabase) return;
-    if (!force && Date.now() - lastBackgroundRefreshAt < 110000) return;
+    if (!force && Date.now() - lastBackgroundRefreshAt < 290000) return;
     backgroundRefreshBusy = true;
     lastBackgroundRefreshAt = Date.now();
     try {
@@ -872,17 +869,19 @@
       const additions = [];
       if (owner === "shekmohammedirfan" && repo === "MSMIMUSIC" && branch === "main") {
         try {
-          const response = await fetch(api, { cache: "no-store" });
+          // Query only the music folder instead of downloading the full recursive
+          // repository tree during background refreshes.
+          const folderApi = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(folder)}?ref=${encodeURIComponent(branch)}`;
+          const response = await fetch(folderApi, { cache: "no-store" });
           if (response.ok) {
-            const tree = await response.json();
-            const prefix = String(folder || "").split("/").filter(Boolean).join("/") + "/";
+            const entries = await response.json();
             const extensions = ["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus"];
-            (tree.tree || []).forEach(file => {
-              if (file.type !== "blob" || !file.path || !file.path.startsWith(prefix) || known.has(file.path)) return;
+            (Array.isArray(entries) ? entries : []).forEach(file => {
+              if (file.type !== "file" || !file.path || known.has(file.path)) return;
               if (!extensions.includes(file.path.split(".").pop().toLowerCase())) return;
               const filename = file.path.split("/").pop();
               additions.push({
-                id: tracks.length + additions.length, filename: filename,
+                id: tracks.length + additions.length, filename,
                 size: Number(file.size || 0), sha: file.sha || "", path: file.path,
                 url: fileURL(file.path), name: filenameTitle(filename),
                 artist: "Unknown Artist", album: "Unknown Album", year: "",
@@ -932,7 +931,7 @@
   function startBackgroundLibraryRefresh() {
     window.setInterval(() => {
       if (!document.hidden) refreshLibraryInBackground(false);
-    }, 120000);
+    }, 300000);
     window.addEventListener("focus", () => refreshLibraryInBackground(false));
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) refreshLibraryInBackground(false);
