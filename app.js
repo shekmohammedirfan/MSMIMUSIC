@@ -956,7 +956,7 @@
               await loadTrackMetadataJob(track, null);
               metadataReadCount++;
             }));
-            if (currentView !== "admin" && currentView !== "search") renderCurrentView();
+            // Avoid repainting the full album grid after each metadata batch.
             setText("#connection-status", "ALBUM ART & DETAILS · " +
               metadataReadCount + "/" + metadataReadTotal);
           }
@@ -4431,7 +4431,10 @@
 
   function setTopStagePlaying(isPlaying) {
     const stage = $("#msmi-now-playing-stage");
-    if (stage) stage.classList.toggle("is-playing", !!isPlaying);
+    if (stage) {
+      stage.classList.toggle("is-playing", !!isPlaying);
+      stage.classList.remove("has-audio-analysis");
+    }
     const disc = $("#stage-vinyl");
     if (disc) disc.classList.toggle("is-spinning", !!isPlaying);
     syncDiscoverPlaybackState();
