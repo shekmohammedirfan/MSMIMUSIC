@@ -4457,7 +4457,9 @@
   }
 
   function startTopVisualizer() {
-    if (visualizerFrame || !$("#msmi-spectrum")) return;
+    // When WebAudio is unavailable, the CSS spectrum animation is enough;
+    // avoid running an idle animation loop on lower-powered devices.
+    if (!audioAnalyser || visualizerFrame || !$("#msmi-spectrum")) return;
     const stage = $("#msmi-now-playing-stage");
     if (stage && !stage.classList.contains("is-playing")) stage.classList.add("is-playing");
     const bars = [...document.querySelectorAll("#msmi-spectrum .spectrum-bar")];
