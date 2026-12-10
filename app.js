@@ -4234,18 +4234,18 @@
       const artwork = album.art
         ? '<img src="' + escapeHTML(album.art) + '" alt="" loading="lazy" decoding="async">'
         : '<span class="discover-album-fallback">♫</span>';
-      const previews = album.tracks.slice(0, 3).map(track =>
+      const previews = album.tracks.map(track =>
         '<span class="album-song-preview">' + escapeHTML(track.name || filenameTitle(track.filename)) + '</span>'
       ).join("");
       return '<button class="discover-album-card album-first-card" data-album-index="' + index + '" type="button">' +
         '<span class="discover-album-art">' + artwork +
         (playing ? '<i class="album-card-playing">NOW PLAYING</i>' : '') + '</span>' +
         '<strong>' + escapeHTML(album.name) + '</strong>' +
-        '<small class="discover-album-song-title">' + escapeHTML(album.tracks[0]?.name || "Song title unavailable") + '</small>' +
+        '<small class="discover-album-song-title">' + escapeHTML(album.tracks.length + " songs") + '</small>' +
         '<small>' + escapeHTML(album.artist || "Various Artists") + '</small>' +
         '<span class="album-song-previews">' + previews + '</span>' +
-        '<span class="album-card-meta">' + album.tracks.length + ' TRACKS · OFFLINE ' +
-        saved + '/' + album.tracks.length + '</span></button>';
+        '<span class="album-card-meta">OFFLINE ' + saved + '/' + album.tracks.length +
+        ' · TAP TO PLAY ALBUM</span></button>';
     }).join("");
 
     const songList = (() => {
@@ -4278,9 +4278,8 @@
     container.classList.remove("discover-list-view");
     container.classList.add("discover-album-first");
     container.innerHTML =
-      '<div class="discover-topline"><div><span class="eyebrow">YOUR COMPLETE COLLECTION</span>' +
-      '<h2>Discover <span class="discover-count">' + tracks.length + ' SONGS</span></h2></div>' +
-      modeButtons + '</div>' +
+      '<div class="discover-mode-row"><span class="discover-mode-caption">' +
+      tracks.length + ' SONGS · ' + albums.length + ' ALBUMS / MOVIES</span>' + modeButtons + '</div>' +
       (mode === "albums"
         ? '<section class="discover-section all-albums-section">' +
           '<div class="discover-section-heading"><div><span class="eyebrow">BROWSE BY MOVIE / ALBUM</span>' +
