@@ -2027,7 +2027,18 @@
     currentIndex = index;
     // Restore the selected song in the UI only. Do not contact the audio
     // server until the user explicitly presses Play.
-    pendingResumeTime = Math.max(0, Number(saved.time) |  function lyricsCacheKey(track) {
+    pendingResumeTime = Math.max(0, Number(saved.time) || 0);
+    updateNowPlayingDetails();
+    updatePlayButton();
+    highlightCurrentTrack();
+    setText("#connection-status", "LAST SESSION RESTORED");
+  }
+
+  /* ========================================================
+     PLAYER CONTROLS — CORRECT HTML IDS
+  ======================================================== */
+
+  function lyricsCacheKey(track) {
     return [
       owner, repo, branch,
       track.path || "",
@@ -2518,15 +2529,6 @@
     }
     const text = found >= 0 ? activeLyrics[found].text : "♪";
     if (line.textContent !== text) line.textContent = text;
-  }
-
-entTime || 0);
-    let low = 0, high = activeLyrics.length - 1, found = -1;
-    while (low <= high) {
-      const mid = (low + high) >> 1;
-      if (activeLyrics[mid].time <= time + 0.12) { found = mid; low = mid + 1; } else high = mid - 1;
-    }
-    line.textContent = found >= 0 ? activeLyrics[found].text : "♪";
   }
 
   async function playTrack(index) {
