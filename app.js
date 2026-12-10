@@ -695,6 +695,11 @@
 
   async function scanLibrary(forceRemote = false) {
     if (scanning) return;
+    const previousCatalogPaths = new Set();
+    try {
+      const oldCatalog = JSON.parse(localStorage.getItem(`msmi-catalog-v1:${owner}/${repo}/${branch}/${folder}`) || "null");
+      (oldCatalog?.songs || []).forEach(item => { if (item?.path) previousCatalogPaths.add(item.path); });
+    } catch {}
     scanning = true;
     skipMetadataScan = false;
     showLoading("Opening your music library...");
@@ -761,7 +766,7 @@
         }
       }
 
-      if (forceRemote || !files.length) {
+      if (navigator.onLine) {
         try {
           const folderPath = String(folder || "").replace(/^\\/+|\\/+$/g, "");
           const folderUrl = "https://api.github.com/repos/" + owner + "/" + repo +
@@ -853,6 +858,12 @@
       });
 
       uploadedRows.forEach(row => tracks.push(uploadedSongToTrack(row)));
+      const newlyDiscoveredGithubTracks = tracks.filter(track =>
+        !track.storagePath && !previousCatalogPaths.has(track.path)
+      );
+      if (previousCatalogPaths.size && newlyDiscoveredGithubTracks.length) {
+        rememberRecentlyAdded(newlyDiscoveredGithubTracks);
+      }
       // Apply locally cached published movie groups before the first render;
       // refresh from Supabase after the cached library is already visible.
       const albumGroupsReady = loadAlbumGroupMappings(tracks);
@@ -1468,12 +1479,14 @@
 
           <button class="track-duration" data-play="${index}">▶</button>
           <button class="song-more" data-song-menu="${index}" title="More options">•••</button>
-          ${offlineStatusMarkup(track)}
-          ${offlineDownloadedPaths.has(track.path)
-            ? '<span class="track-save-button is-saved" title="Saved on this device">✓ SAVED</span>'
-            : downloadingTracks.has(track.path)
-              ? '<span class="track-save-button is-saving">SAVING</span>'
-              : `<button type="button" class="track-save-button" data-save-track="${index}">⇩ SAVE</button>`}
+          <div class="track-offline-actions">
+            ${offlineStatusMarkup(track)}
+            ${offlineDownloadedPaths.has(track.path)
+              ? '<span class="track-save-button is-saved" title="Saved on this device">✓ SAVED</span>'
+              : downloadingTracks.has(track.path)
+                ? '<span class="track-save-button is-saving">SAVING</span>'
+                : `<button type="button" class="track-save-button" data-save-track="${index}">⇩ SAVE</button>`}
+          </div>
         </div>
       `;
     }).join("");
