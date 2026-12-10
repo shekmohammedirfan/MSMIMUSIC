@@ -4376,7 +4376,9 @@
       if (tracks.length) renderCurrentView();
     });
 
-    setText("#connection-status", "CONNECTED");
+    setText("#connection-status", navigator.onLine ? "CONNECTED" : "OFFLINE MODE · LOCAL MUSIC");
+    window.addEventListener("online", () => setText("#connection-status", "CONNECTED"));
+    window.addEventListener("offline", () => setText("#connection-status", "OFFLINE MODE · LOCAL MUSIC"));
     setText("#msmi-user-label",
       `${profile.username}${isAdmin ? " · ADMIN" : ""}`);
 
