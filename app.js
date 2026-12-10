@@ -35,6 +35,8 @@
   const IS_ANDROID_APP = /MSMIMUSICAndroid\//i.test(navigator.userAgent || "");
 
   let tracks = [];
+  let albumGroupRows = [];
+  let albumGroupSchemaWarningShown = false;
   let favorites = new Set();
   let playlists = [];
   let currentIndex = -1;
@@ -286,6 +288,52 @@
       return [];
     }
     return result.data || [];
+  }
+
+  function applyAlbumGroupRows(targetTracks, rows) {
+    const map = new Map((rows || []).map(row => [String(row.song_path), row]));
+    targetTracks.forEach(track => {
+      const group = map.get(String(track.path));
+      if (!group) return;
+      const movie = String(group.movie_title || group.album_title || "").trim();
+      if (!movie) return;
+      track.movieTitle = movie;
+      track.albumGroupKey = "movie:" + movie.toLocaleLowerCase();
+      track.album = movie;
+      track.albumGroupPublished = group.published === true;
+      if (group.artist) track.albumGroupArtist = group.artist;
+      if (group.artwork_url) track.art = group.artwork_url;
+    });
+  }
+
+  async function loadAlbumGroupMappings(targetTracks = tracks) {
+    let cached = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem("msmi-album-groups-v1") || "[]");
+      cached = Array.isArray(parsed) ? parsed : [];
+    } catch {}
+    if (cached.length) {
+      albumGroupRows = isAdmin ? cached : cached.filter(row => row.published === true);
+      applyAlbumGroupRows(targetTracks, albumGroupRows);
+    }
+
+    if (!supabase || !profile.id || !navigator.onLine) return albumGroupRows;
+    try {
+      let query = supabase.from("music_album_groups")
+        .select("song_path,movie_title,album_title,artist,artwork_url,published,updated_at");
+      if (!isAdmin) query = query.eq("published", true);
+      const result = await query.order("updated_at", { ascending: false });
+      if (result.error) throw result.error;
+      albumGroupRows = result.data || [];
+      try { localStorage.setItem("msmi-album-groups-v1", JSON.stringify(albumGroupRows)); } catch {}
+      applyAlbumGroupRows(targetTracks, albumGroupRows);
+    } catch (error) {
+      if (error?.code !== "42P01" && !albumGroupSchemaWarningShown) {
+        console.warn("Album groups unavailable. Run supabase_music_album_groups.sql.", error);
+        albumGroupSchemaWarningShown = true;
+      }
+    }
+    return albumGroupRows;
   }
 
   function getRecentlyAddedTracks(limit = 24) {
@@ -805,6 +853,9 @@
       });
 
       uploadedRows.forEach(row => tracks.push(uploadedSongToTrack(row)));
+      // Apply locally cached published movie groups before the first render;
+      // refresh from Supabase after the cached library is already visible.
+      await loadAlbumGroupMappings(tracks);
 
       restorePlaybackState();
       renderTracks(tracks);
@@ -926,9 +977,15 @@
         known.add(path);
       });
 
-      if (!additions.length) return;
+      if (!additions.length) {
+        await loadAlbumGroupMappings(tracks);
+        if (currentView !== "admin") renderCurrentView();
+        setText("#connection-status", "LIBRARY UP TO DATE · " + tracks.length + " SONGS");
+        return;
+      }
       rememberRecentlyAdded(additions);
       tracks.push(...additions);
+      await loadAlbumGroupMappings(tracks);
       updateCounts();
       if (currentView !== "admin") renderCurrentView();
       setText("#connection-status", "NEW MUSIC ADDED · " + additions.length + " TRACK" + (additions.length === 1 ? "" : "S"));
@@ -966,34 +1023,34 @@
 
   function getAlbums() {
     const map = new Map();
-
     tracks.forEach(track => {
-      const name = track.album || "Unknown Album";
+      const tagAlbum = String(track.album || "").trim();
+      const name = String(track.movieTitle || (
+        tagAlbum && tagAlbum !== "Unknown Album"
+          ? tagAlbum
+          : filenameTitle(track.filename || track.name || "Unassigned song")
+      )).trim();
       const artistName = track.artist || "Unknown Artist";
-      const key = `${name.trim().toLowerCase()}::${artistName.trim().toLowerCase()}`;
-
+      // Admin-published movie groups intentionally combine songs by different
+      // singers. Ordinary ID3 albums remain separated by album + artist.
+      const key = track.albumGroupKey ||
+        (name.toLocaleLowerCase() + "::" + artistName.trim().toLocaleLowerCase());
       if (!map.has(key)) {
         map.set(key, {
-          name,
-          artist: artistName,
-          year: track.year,
-          art: track.art,
-          tracks: []
+          key, name, artist: track.albumGroupKey ? "Various Artists" : artistName,
+          year: track.year, art: track.art, tracks: [],
+          latestAddedAt: 0, isAdminGrouped: !!track.albumGroupKey
         });
       }
-
       const album = map.get(key);
       album.tracks.push(track);
-
+      album.latestAddedAt = Math.max(album.latestAddedAt, Number(track.addedAt || 0));
       if (!album.art && track.art) album.art = track.art;
       if (!album.year && track.year) album.year = track.year;
-
-      if (album.artist === "Unknown Artist" &&
-          track.artist !== "Unknown Artist") {
-        album.artist = track.artist;
+      if (!album.isAdminGrouped && album.artist === "Unknown Artist" && artistName !== "Unknown Artist") {
+        album.artist = artistName;
       }
     });
-
     return [...map.values()].map(album => {
       album.tracks.sort((a, b) => {
         const left = Number.parseInt(String(a.trackNumber || "").split("/")[0], 10);
@@ -1002,7 +1059,7 @@
         return a.name.localeCompare(b.name);
       });
       return album;
-    }).sort((a, b) => a.name.localeCompare(b.name) || a.artist.localeCompare(b.artist));
+    }).sort((a, b) => b.latestAddedAt - a.latestAddedAt || a.name.localeCompare(b.name) || a.artist.localeCompare(b.artist));
   }
 
   function getArtists() {
