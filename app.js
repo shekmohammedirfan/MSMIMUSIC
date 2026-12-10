@@ -48,6 +48,14 @@
   let activeLyrics = [];
   let lyricsTrackPath = "";
   const lyricsCache = new Map();
+  const lyricsInFlight = new Map();
+  const LYRICS_DB_NAME = "MSMIMusicLyrics";
+  const LYRICS_DB_VERSION = 1;
+  const LYRICS_STORE_NAME = "records";
+  const LYRICS_CACHE_MAX_AGE = 365 * 24 * 60 * 60 * 1000;
+  const LYRICS_NOT_FOUND_TTL = 8 * 60 * 60 * 1000;
+  let lyricsDBPromise = null;
+  let lastLyricsRequestAt = 0;
   let albumLayout = "grid";
   let currentPlaylist = null;
   let activeQueue = null;
@@ -2019,48 +2027,478 @@
     currentIndex = index;
     // Restore the selected song in the UI only. Do not contact the audio
     // server until the user explicitly presses Play.
-    pendingResumeTime = Math.max(0, Number(saved.time) || 0);
-    updateNowPlayingDetails();
-    updatePlayButton();
-    highlightCurrentTrack();
-    setText("#connection-status", "LAST SESSION RESTORED");
+    pendingResumeTime = Math.max(0, Number(saved.time) |  function lyricsCacheKey(track) {
+    return [
+      owner, repo, branch,
+      track.path || "",
+      track.sha || "",
+      track.name || "",
+      track.artist || "",
+      track.album || ""
+    ].map(value => String(value).trim().toLocaleLowerCase()).join("|");
   }
 
-  /* ========================================================
-     PLAYER CONTROLS — CORRECT HTML IDS
-  ======================================================== */
+  function openLyricsCacheDB() {
+    if (!window.indexedDB) return Promise.resolve(null);
+    if (lyricsDBPromise) return lyricsDBPromise;
+
+    lyricsDBPromise = new Promise(resolve => {
+      let request;
+      try {
+        request = window.indexedDB.open(LYRICS_DB_NAME, LYRICS_DB_VERSION);
+      } catch (error) {
+        console.warn("Lyrics cache is unavailable:", error);
+        lyricsDBPromise = null;
+        resolve(null);
+        return;
+      }
+
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(LYRICS_STORE_NAME)) {
+          db.createObjectStore(LYRICS_STORE_NAME, { keyPath: "key" });
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          lyricsDBPromise = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        console.warn("Could not open the persistent lyrics cache:", request.error);
+        lyricsDBPromise = null;
+        resolve(null);
+      };
+      request.onblocked = () => {
+        console.warn("Lyrics cache opening is blocked by another tab.");
+        resolve(null);
+      };
+    });
+
+    return lyricsDBPromise;
+  }
+
+  function lyricsCacheEntryIsFresh(entry) {
+    if (!entry || !Number.isFinite(Number(entry.cachedAt))) return false;
+    const age = Date.now() - Number(entry.cachedAt);
+    const maxAge = entry.notFound ? LYRICS_NOT_FOUND_TTL : LYRICS_CACHE_MAX_AGE;
+    return age >= 0 && age < maxAge;
+  }
+
+  async function readLyricsCacheEntry(key) {
+    const memoryEntry = lyricsCache.get(key);
+    if (lyricsCacheEntryIsFresh(memoryEntry)) return memoryEntry;
+    if (memoryEntry) lyricsCache.delete(key);
+
+    const db = await openLyricsCacheDB();
+    if (!db) return null;
+
+    return await new Promise(resolve => {
+      try {
+        const transaction = db.transaction(LYRICS_STORE_NAME, "readonly");
+        const request = transaction.objectStore(LYRICS_STORE_NAME).get(key);
+        request.onsuccess = () => {
+          const entry = request.result || null;
+          if (lyricsCacheEntryIsFresh(entry)) {
+            lyricsCache.set(key, entry);
+            resolve(entry);
+          } else {
+            resolve(null);
+          }
+        };
+        request.onerror = () => resolve(null);
+        transaction.onabort = () => resolve(null);
+        transaction.onerror = () => resolve(null);
+      } catch (error) {
+        console.warn("Lyrics cache read failed:", error);
+        resolve(null);
+      }
+    });
+  }
+
+  async function writeLyricsCacheEntry(key, record, notFound = false) {
+    const entry = {
+      key,
+      record: record || null,
+      notFound: !!notFound,
+      cachedAt: Date.now()
+    };
+    lyricsCache.set(key, entry);
+
+    const db = await openLyricsCacheDB();
+    if (!db) return;
+
+    await new Promise(resolve => {
+      try {
+        const transaction = db.transaction(LYRICS_STORE_NAME, "readwrite");
+        transaction.objectStore(LYRICS_STORE_NAME).put(entry);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => resolve();
+        transaction.onabort = () => resolve();
+      } catch (error) {
+        console.warn("Lyrics cache write failed:", error);
+        resolve();
+      }
+    });
+  }
+
+  function normalizeLyricsMatchText(value) {
+    return String(value || "")
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase()
+      .replace(/\b(official|video|lyrical|lyric|audio|full|hd|4k|8k|song)\b/g, " ")
+      .replace(/[^\p{Script=Latin}\p{Script=Tamil}\p{N}]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function lyricsNameSimilarity(leftValue, rightValue) {
+    const left = normalizeLyricsMatchText(leftValue);
+    const right = normalizeLyricsMatchText(rightValue);
+    if (!left || !right) return 0;
+    if (left === right) return 1;
+    if (left.includes(right) || right.includes(left)) {
+      return Math.min(left.length, right.length) / Math.max(left.length, right.length) * 0.22 + 0.78;
+    }
+
+    const leftTokens = [...new Set(left.split(" ").filter(Boolean))];
+    const rightTokens = [...new Set(right.split(" ").filter(Boolean))];
+    const common = leftTokens.filter(token => rightTokens.includes(token)).length;
+    const tokenScore = common ? (2 * common) / (leftTokens.length + rightTokens.length) : 0;
+    if (Math.max(left.length, right.length) > 90) return tokenScore;
+
+    let previous = Array.from({length: right.length + 1}, (_, index) => index);
+    for (let i = 1; i <= left.length; i++) {
+      const current = [i];
+      for (let j = 1; j <= right.length; j++) {
+        const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+        current[j] = Math.min(
+          current[j - 1] + 1,
+          previous[j] + 1,
+          previous[j - 1] + cost
+        );
+      }
+      previous = current;
+    }
+    const editScore = 1 - previous[right.length] / Math.max(left.length, right.length);
+    return Math.max(tokenScore, editScore);
+  }
+
+  function cleanLyricsTitle(value) {
+    return String(value || "")
+      .replace(/\.(mp3|m4a|aac|wav|flac|ogg|oga|opus)$/i, "")
+      .replace(/\s*[\[(](mp3|mp4|720p|1080p|160k|320k|4k|8k)[^\])]*[\])]\s*/gi, " ")
+      .replace(/\b(official\s+)?(lyrical\s+)?(video\s+song|lyric\s+video|official\s+video|full\s+video|video\s+song|video|audio)\b.*$/i, "")
+      .replace(/[_|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function getLyricsTitleCandidates(track) {
+    const names = [];
+    const seen = new Set();
+    const add = value => {
+      const cleaned = cleanLyricsTitle(value);
+      const key = normalizeLyricsMatchText(cleaned);
+      if (cleaned.length >= 2 && key && !seen.has(key)) {
+        seen.add(key);
+        names.push(cleaned);
+      }
+    };
+
+    const fileBase = String(track.filename || track.path || "").split("/").pop();
+    const fallbackBase = fileBase.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    const taggedTitle = track.name && normalizeLyricsMatchText(track.name) !== normalizeLyricsMatchText(fallbackBase);
+
+    if (taggedTitle) add(track.name);
+
+    const segments = String(fileBase || "").replace(/\.[^.]+$/, "").split(/\s*[_|]\s*/);
+    for (const segment of segments.slice(0, 5)) {
+      const dashParts = segment.split(/\s+-\s+/).map(part => part.trim()).filter(Boolean);
+      if (dashParts.length > 1) add(dashParts.slice(1).join(" "));
+      add(segment);
+    }
+    if (!taggedTitle) add(track.name);
+    add(fallbackBase);
+    return names.slice(0, 5);
+  }
+
+  function isUnknownLyricsMetadata(value) {
+    const text = String(value || "").trim().toLowerCase();
+    return !text || /^(unknown|unknown artist|unknown album|various artists|msmi uploads|unknown title)$/i.test(text);
+  }
+
+  function scoreLyricsCandidate(record, track, titleCandidates, duration) {
+    if (!record || record.instrumental) return -1;
+    const recordTitle = record.trackName || record.name || "";
+    const titleScore = Math.max(0, ...titleCandidates.map(candidate =>
+      lyricsNameSimilarity(candidate, recordTitle)
+    ));
+    if (titleScore < 0.54) return -1;
+
+    const expectedArtist = isUnknownLyricsMetadata(track.artist) ? "" : track.artist;
+    const actualArtist = record.artistName || "";
+    const expectedAlbum = isUnknownLyricsMetadata(track.album) ? "" : track.album;
+    const actualAlbum = record.albumName || "";
+    const artistScore = expectedArtist && actualArtist
+      ? lyricsNameSimilarity(expectedArtist, actualArtist)
+      : 0.5;
+    const albumScore = expectedAlbum && actualAlbum
+      ? lyricsNameSimilarity(expectedAlbum, actualAlbum)
+      : 0.5;
+
+    if (expectedArtist && actualArtist && artistScore < 0.20) return -1;
+
+    let score = titleScore * 0.78 + artistScore * 0.15 + albumScore * 0.07;
+    if (record.syncedLyrics) score += 0.05;
+    else if (record.plainLyrics) score += 0.01;
+
+    const recordDuration = Number(record.duration || 0);
+    if (duration > 0 && recordDuration > 0) {
+      const difference = Math.abs(duration - recordDuration);
+      if (difference <= 2) score += 0.05;
+      else if (difference > 12) score -= 0.06;
+    }
+    return score;
+  }
+
+  function chooseLyricsSearchResult(records, track, titleCandidates, duration) {
+    if (!Array.isArray(records)) return null;
+    let best = null;
+    let bestScore = -1;
+    for (const record of records) {
+      const score = scoreLyricsCandidate(record, track, titleCandidates, duration);
+      if (score > bestScore) {
+        best = record;
+        bestScore = score;
+      }
+    }
+    return best && bestScore >= 0.60 ? {record: best, score: bestScore} : null;
+  }
+
+  async function requestLRCLIB(url) {
+    const makeRequest = async () => {
+      const wait = Math.max(0, 350 - (Date.now() - lastLyricsRequestAt));
+      if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+      lastLyricsRequestAt = Date.now();
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      try {
+        const response = await fetch(url, {
+          headers: {
+            "Accept": "application/json",
+            "X-User-Agent": "MSMIMUSIC/1.1 (https://github.com/shekmohammedirfan/MSMIMUSIC)"
+          },
+          signal: controller.signal,
+          cache: "no-store"
+        });
+
+        if (response.status === 404) return null;
+        if (response.status === 429) {
+          return {rateLimited: true, retryAfter: response.headers.get("Retry-After") || "2"};
+        }
+        if (!response.ok) throw new Error("LRCLIB returned HTTP " + response.status);
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.toLowerCase().includes("json")) {
+          throw new Error("LRCLIB returned a non-JSON response");
+        }
+        return await response.json();
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+
+    let result = await makeRequest();
+    if (result?.rateLimited) {
+      const seconds = Number(result.retryAfter);
+      const delay = Number.isFinite(seconds) ? seconds * 1000 : 2000;
+      await new Promise(resolve => setTimeout(resolve, Math.min(10000, Math.max(1200, delay))));
+      result = await makeRequest();
+      if (result?.rateLimited) throw new Error("LRCLIB rate limit reached; retry later.");
+    }
+    return result;
+  }
+
+  function waitForCurrentTrackDuration(track, timeoutMs = 2600) {
+    const readyDuration = () => {
+      if (tracks[currentIndex]?.path !== track.path || audio.readyState < 1) return 0;
+      const value = Number(audio.duration);
+      return Number.isFinite(value) && value > 0 && value < 3601 ? Math.round(value) : 0;
+    };
+    const immediate = readyDuration();
+    if (immediate) return Promise.resolve(immediate);
+
+    return new Promise(resolve => {
+      let finished = false;
+      let timeout;
+      const finish = value => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timeout);
+        audio.removeEventListener("loadedmetadata", onMetadata);
+        resolve(value || 0);
+      };
+      const onMetadata = () => {
+        if (tracks[currentIndex]?.path !== track.path) return finish(0);
+        finish(readyDuration());
+      };
+      audio.addEventListener("loadedmetadata", onMetadata);
+      timeout = setTimeout(() => finish(readyDuration()), timeoutMs);
+    });
+  }
+
+  async function findLyricsRecord(track, titleCandidates) {
+    if (!titleCandidates.length) return null;
+    const knownArtist = !isUnknownLyricsMetadata(track.artist);
+    const knownAlbum = !isUnknownLyricsMetadata(track.album);
+    const duration = await waitForCurrentTrackDuration(track);
+    if (lyricsTrackPath !== track.path) return null;
+
+    if (duration > 0 && knownArtist) {
+      const exactParams = new URLSearchParams({
+        track_name: titleCandidates[0],
+        artist_name: track.artist,
+        duration: String(duration)
+      });
+      if (knownAlbum) exactParams.set("album_name", track.album);
+      const exact = await requestLRCLIB("https://lrclib.net/api/get?" + exactParams.toString());
+      if (exact?.syncedLyrics || exact?.plainLyrics) return exact;
+    }
+
+    let bestRecord = null;
+    let bestScore = -1;
+    const searchNames = titleCandidates.slice(0, 3);
+
+    for (const title of searchNames) {
+      if (lyricsTrackPath !== track.path) return null;
+      const params = new URLSearchParams({track_name: title});
+      if (knownArtist) params.set("artist_name", track.artist);
+      if (knownAlbum) params.set("album_name", track.album);
+      const records = await requestLRCLIB("https://lrclib.net/api/search?" + params.toString());
+      const match = chooseLyricsSearchResult(records, track, titleCandidates, duration);
+      if (match && match.score > bestScore) {
+        bestRecord = match.record;
+        bestScore = match.score;
+      }
+      if (match?.record?.syncedLyrics && match.score >= 0.82) return match.record;
+    }
+
+    if (!bestRecord?.syncedLyrics) {
+      const broadQuery = [titleCandidates[0], knownArtist ? track.artist : "", knownAlbum ? track.album : ""]
+        .filter(Boolean).join(" ");
+      if (broadQuery) {
+        const records = await requestLRCLIB("https://lrclib.net/api/search?q=" + encodeURIComponent(broadQuery));
+        const match = chooseLyricsSearchResult(records, track, titleCandidates, duration);
+        if (match && match.score > bestScore) {
+          bestRecord = match.record;
+          bestScore = match.score;
+        }
+      }
+    }
+    return bestRecord;
+  }
+
+  function parseSynchronizedLyrics(value) {
+    const source = String(value || "");
+    const offsetMatch = source.match(/\[offset:([+-]?\d+)\]/i);
+    const offsetSeconds = offsetMatch ? Number(offsetMatch[1]) / 1000 : 0;
+    const timestampPattern = /\[(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,3}))?\]/g;
+    const wordTimestampPattern = /<\d{1,3}:[0-5]?\d(?:[.:]\d{1,3})?>/g;
+    const lines = [];
+
+    for (const rawLine of source.split(/\r?\n/)) {
+      const timestamps = [...rawLine.matchAll(timestampPattern)];
+      if (!timestamps.length) continue;
+      const text = rawLine
+        .replace(timestampPattern, "")
+        .replace(wordTimestampPattern, "")
+        .trim();
+      if (!text || !/[\p{Script=Latin}\p{Script=Tamil}]/u.test(text)) continue;
+
+      for (const match of timestamps) {
+        const fraction = String(match[3] || "0").padEnd(3, "0").slice(0, 3);
+        const seconds = Number(match[1]) * 60 + Number(match[2]) +
+          Number("0." + fraction) + offsetSeconds;
+        if (Number.isFinite(seconds) && seconds >= 0) lines.push({time: seconds, text});
+      }
+    }
+    return lines.sort((left, right) => left.time - right.time);
+  }
 
   async function loadTrackLyrics(track) {
-    if (!track?.name) return;
+    if (!track?.path) return;
+    const key = lyricsCacheKey(track);
     if (lyricsTrackPath === track.path && activeLyrics.length) return;
+
     lyricsTrackPath = track.path;
     activeLyrics = [];
     const line = $("#player-lyrics-line");
-    if (line) line.textContent = "Searching synchronized lyrics…";
+    if (line) line.textContent = "Searching Tamil / English lyrics…";
+
     try {
-      let record = lyricsCache.get(track.path);
-      if (!record) {
-        const params = new URLSearchParams({ track_name: track.name, artist_name: track.artist || "", album_name: track.album || "" });
-        const response = await fetch("https://lrclib.net/api/get?" + params.toString(), {
-          headers: { "X-User-Agent": "MSMIMUSIC/1.0 (https://github.com/shekmohammedirfan/MSMIMUSIC)" }
-        });
-        if (!response.ok) throw new Error("Lyrics not found");
-        record = await response.json();
-        lyricsCache.set(track.path, record);
+      let entry = await readLyricsCacheEntry(key);
+      if (!entry) {
+        if (!navigator.onLine) {
+          if (lyricsTrackPath === track.path && line) line.textContent = "Connect to the internet to find lyrics";
+          return;
+        }
+
+        let pending = lyricsInFlight.get(key);
+        if (!pending) {
+          pending = (async () => {
+            const titleCandidates = getLyricsTitleCandidates(track);
+            const record = await findLyricsRecord(track, titleCandidates);
+            if (record) await writeLyricsCacheEntry(key, record, false);
+            else await writeLyricsCacheEntry(key, null, true);
+            return {record: record || null, notFound: !record};
+          })();
+          lyricsInFlight.set(key, pending);
+        }
+        try {
+          const result = await pending;
+          entry = {
+            key,
+            record: result.record,
+            notFound: result.notFound,
+            cachedAt: Date.now()
+          };
+          lyricsCache.set(key, entry);
+        } finally {
+          if (lyricsInFlight.get(key) === pending) lyricsInFlight.delete(key);
+        }
       }
+
       if (lyricsTrackPath !== track.path) return;
-      activeLyrics = String(record.syncedLyrics || "").split(/\r?\n/).map(raw => {
-        const match = raw.match(/^\[(\d{2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
-        if (!match) return null;
-        return { time: Number(match[1]) * 60 + Number(match[2]) + Number("0." + (match[3] || "0")), text: match[4].trim() };
-      }).filter(item => item && item.text).sort((x,y) => x.time-y.time);
-      const unsupportedLanguage = activeLyrics.some(item => /[^\u0000-\u024F\u0B80-\u0BFF\u2000-\u206F\u20A0-\u20CF]/u.test(item.text));
-      if (unsupportedLanguage) activeLyrics = [];
-      if (!activeLyrics.length) { if (line) line.textContent = record.plainLyrics ? "Lyrics unavailable in Tamil/English sync format" : "Synchronized lyrics unavailable"; return; }
+      const record = entry?.record;
+      if (!record) {
+        if (line) line.textContent = "Synchronized lyrics not found for this song";
+        return;
+      }
+      if (record.instrumental) {
+        if (line) line.textContent = "Instrumental track";
+        return;
+      }
+
+      activeLyrics = parseSynchronizedLyrics(record.syncedLyrics);
+      if (!activeLyrics.length) {
+        if (line) line.textContent = record.plainLyrics
+          ? "Lyrics found · sync timing unavailable"
+          : "Synchronized lyrics unavailable";
+        return;
+      }
       updateSynchronizedLyric();
     } catch (error) {
-      if (lyricsTrackPath === track.path && line) line.textContent = "Lyrics not available for this song";
-      console.info("MSMI lyrics lookup:", error.message);
+      if (lyricsTrackPath === track.path && line) {
+        line.textContent = error?.name === "AbortError"
+          ? "Lyrics search timed out · try again"
+          : "Lyrics temporarily unavailable";
+      }
+      console.info("MSMI lyrics lookup:", error.message || error);
     }
   }
 
@@ -2068,6 +2506,21 @@
     const line = $("#player-lyrics-line");
     if (!line || !activeLyrics.length) return;
     const time = Number(audio.currentTime || 0);
+    let low = 0, high = activeLyrics.length - 1, found = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (activeLyrics[mid].time <= time + 0.08) {
+        found = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    const text = found >= 0 ? activeLyrics[found].text : "♪";
+    if (line.textContent !== text) line.textContent = text;
+  }
+
+entTime || 0);
     let low = 0, high = activeLyrics.length - 1, found = -1;
     while (low <= high) {
       const mid = (low + high) >> 1;
@@ -2091,7 +2544,6 @@
     currentIndex = index;
     lyricsTrackPath = "";
     activeLyrics = [];
-    loadTrackLyrics(track);
     rememberRecentTrack(track);
     updateNowPlayingDetails();
     highlightCurrentTrack();
@@ -2122,6 +2574,7 @@
       audio.src = playbackURL;
       audio.load();
     }
+    loadTrackLyrics(track);
 
     if (pendingResumeTime > 0) {
       const resumeAt = pendingResumeTime;
@@ -4642,6 +5095,7 @@
       setText("#expanded-duration", formatTime(audio.duration));
     });
 
+    audio.addEventListener("seeked", updateSynchronizedLyric);
     audio.addEventListener("timeupdate", () => {
       const percent = audio.duration
         ? audio.currentTime / audio.duration * 100
