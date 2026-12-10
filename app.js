@@ -62,6 +62,7 @@
   let audioFilters = null;
   let audioPreset = "balanced";
   const selectedTracks = new Set();
+  const playlistPickerSelected = new Set();
   const relatedHistory = new Set();
   let multiSelectMode = false;
   let downloadBusy = false;
@@ -2617,6 +2618,7 @@
       const added = existing.has(track.path);
       return `
         <div class="playlist-picker-row">
+          <input type="checkbox" aria-label="Select ${escapeHTML(track.name)}" data-playlist-picker-select="${index}" ${playlistPickerSelected.has(index) ? "checked" : ""} ${added ? "disabled" : ""}>
           ${cover(track, "playlist-picker-cover")}
           <span class="playlist-picker-copy">
             <strong>${escapeHTML(track.name)}</strong>
@@ -2627,11 +2629,38 @@
           </button>
         </div>`;
     }).join("") || '<p class="queue-empty">No matching songs found.</p>';
-    setText("#playlist-picker-count", `${matches.length} songs`);
+    setText("#playlist-picker-count", `${matches.length} songs · ${playlistPickerSelected.size} selected`);
+    const addSelected = $("#add-selected-playlist-songs");
+    if (addSelected) { addSelected.textContent = `＋ ADD SELECTED (${playlistPickerSelected.size})`; addSelected.disabled = playlistPickerSelected.size === 0; }
+  }
+
+  async function addSelectedSongsToPlaylist() {
+    if (!currentPlaylist || !supabase) return;
+    const existing = new Set((window.MSMI_CURRENT_PLAYLIST_SONGS || []).map(song => song.song_path));
+    const chosen = [...playlistPickerSelected].map(index => tracks[index]).filter(track => track && !existing.has(track.path));
+    if (!chosen.length) { toast("Select songs that are not already in this playlist."); return; }
+    const { data: lastSong, error: orderError } = await supabase.from("music_playlist_songs")
+      .select("position").eq("playlist_id", currentPlaylist.id)
+      .order("position", { ascending: false }).limit(1).maybeSingle();
+    if (orderError) { toast("Could not read playlist order: " + orderError.message); return; }
+    const firstPosition = Number(lastSong?.position || 0) + 1;
+    const rows = chosen.map((track, offset) => ({
+      playlist_id: currentPlaylist.id, song_path: track.path, song_title: track.name,
+      artist: track.artist, album: track.album, artwork: track.art || "", position: firstPosition + offset
+    }));
+    const { error } = await supabase.from("music_playlist_songs").insert(rows);
+    if (error) { toast("Could not add selected songs: " + error.message); return; }
+    playlistPickerSelected.clear();
+    const refreshed = await supabase.from("music_playlist_songs").select("*")
+      .eq("playlist_id", currentPlaylist.id).order("position", { ascending: true });
+    if (!refreshed.error) window.MSMI_CURRENT_PLAYLIST_SONGS = refreshed.data || [];
+    renderPlaylistSongPicker($("#playlist-song-search")?.value || "");
+    toast(`${chosen.length} songs added to playlist.`);
   }
 
   function showPlaylistSongPicker() {
     if (!currentPlaylist) { toast("Open a playlist first."); return; }
+    playlistPickerSelected.clear();
     if (currentPlaylist.user_id !== profile.id && !(isAdmin && currentPlaylist.is_admin_playlist)) {
       toast("Only the playlist owner can add songs.");
       return;
@@ -2641,7 +2670,7 @@
       <h2>Add songs</h2>
       <p>Search your music library and add tracks to “${escapeHTML(currentPlaylist.name)}”.</p>
       <input id="playlist-song-search" class="playlist-song-search" type="search" placeholder="Search songs, artists or albums..." autocomplete="off">
-      <div class="playlist-picker-toolbar"><span id="playlist-picker-count">0 songs</span><span>YOUR MUSIC LIBRARY</span></div>
+      <div class="playlist-picker-toolbar"><span id="playlist-picker-count">0 songs</span><button id="add-selected-playlist-songs" class="offline-action primary" data-add-selected-playlist-songs disabled>＋ ADD SELECTED (0)</button></div>
       <div id="playlist-song-picker-list" class="playlist-song-picker-list"></div>
     `);
     renderPlaylistSongPicker("");
@@ -3737,7 +3766,25 @@
         showPlaylistSongPicker();
         return;
       }
+      const pickerCheck = target.closest("[data-playlist-picker-select]");
+      if (pickerCheck) {
+        const index = Number(pickerCheck.dataset.playlistPickerSelect);
+        if (pickerCheck.checked) playlistPickerSelected.add(index);
+        else playlistPickerSelected.delete(index);
+        const addSelected = $("#add-selected-playlist-songs");
+        if (addSelected) { addSelected.disabled = playlistPickerSelected.size === 0; addSelected.textContent = `＋ ADD SELECTED (${playlistPickerSelected.size})`; }
+        setText("#playlist-picker-count", `${document.querySelectorAll("[data-playlist-picker-select]").length} songs · ${playlistPickerSelected.size} selected`);
+        return;
+      }
+      if (target.closest("[data-add-selected-playlist-songs]")) {
+        await addSelectedSongsToPlaylist();
+        return;
+      }
 
+      if (target.closest("[data-rename-current-playlist]")) {
+        await renameCurrentPlaylist();
+        return;
+      }
       if (target.closest("[data-rename-current-playlist]")) {
         await renameCurrentPlaylist();
         return;
