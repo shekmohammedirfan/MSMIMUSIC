@@ -43,6 +43,7 @@
   let discoverSort = "added-desc";
   const viewHistory = [];
   let activeLyrics = [];
+  let activeLyricsMode = "none";
   let lyricsTrackPath = "";
   const lyricsCache = new Map();
   const lyricsInFlight = new Map();
@@ -66,13 +67,17 @@
   let skipMetadataScan = false;
   let metadataPromise = null;
   let metadataDBPromise = null;
+  const metadataJobs = new Map();
   let activeFilter = "all";
   let currentAdminTab = "accounts";
   let lastPlaybackSave = 0;
   let audioContext = null;
   let audioSourceNode = null;
   let audioFilters = null;
-  let audioPreset = "original";
+  let audioAnalyser = null;
+  let visualizerFrame = 0;
+  let lastVisualizerFrameAt = 0;
+  let audioPreset = "studio";
   const selectedTracks = new Set();
   const playlistPickerSelected = new Set();
   const relatedHistory = new Set();
@@ -147,11 +152,11 @@
 
   const AUDIO_PRESETS = {
     original: { label: "Original", bass: 0, mids: 0, treble: 0 },
-    balanced: { label: "Balanced", bass: 1.2, mids: 0.4, treble: 1.1 },
-    bass: { label: "Bass boost", bass: 3.2, mids: 0.2, treble: 0.8 },
-    vocal: { label: "Vocal clarity", bass: -0.8, mids: 2.1, treble: 1.2 },
-    bright: { label: "Bright", bass: 0.2, mids: 0.8, treble: 2.2 },
-    studio: { label: "Studio detail", bass: 1.0, mids: 0.8, treble: 1.4 }
+    balanced: { label: "Balanced", bass: 0.5, mids: 0.8, treble: 0.8 },
+    bass: { label: "Bass boost", bass: 2.4, mids: 0.2, treble: 0.5 },
+    vocal: { label: "Vocal clarity", bass: -1.0, mids: 2.4, treble: 0.9 },
+    bright: { label: "Bright", bass: 0.0, mids: 0.9, treble: 1.6 },
+    studio: { label: "Studio clarity", bass: 0.6, mids: 1.4, treble: 0.9 }
   };
 
   function setAudioPreset(name, notify = false) {
@@ -171,11 +176,9 @@
 
     setText(
       "#audio-quality-status",
-      IS_ANDROID_APP
-        ? "Android native streaming enabled · direct audio output"
-        : audioPreset === "original"
-          ? "Original file playback · no EQ applied"
-          : `${preset.label} EQ active · source file is unchanged`
+      audioPreset === "original"
+        ? "Original file playback · no EQ applied"
+        : `${preset.label} EQ active · original source retained`
     );
 
     try { localStorage.setItem("msmi-audio-preset", audioPreset); } catch {}
@@ -183,12 +186,6 @@
   }
 
   function ensureAudioProcessing() {
-    // Preserve the Android WebView's native HTML media path for remote songs.
-    // This avoids silent playback caused by cross-origin Web Audio restrictions.
-    if (IS_ANDROID_APP) {
-      setText("#audio-quality-status", "Android native streaming enabled · direct audio output");
-      return false;
-    }
     if (audioSourceNode) return true;
 
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -217,21 +214,40 @@
       treble.type = "highshelf";
       treble.frequency.value = 7200;
 
+      const compressor = audioContext.createDynamicsCompressor();
+      compressor.threshold.value = -18;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 2.2;
+      compressor.attack.value = 0.006;
+      compressor.release.value = 0.22;
+
       const headroom = audioContext.createGain();
-      headroom.gain.value = 1;
+      headroom.gain.value = 0.88;
+
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.84;
+      analyser.minDecibels = -72;
+      analyser.maxDecibels = -12;
 
       audioSourceNode.connect(bass);
       bass.connect(mids);
       mids.connect(treble);
-      treble.connect(headroom);
-      headroom.connect(audioContext.destination);
+      treble.connect(compressor);
+      compressor.connect(headroom);
+      headroom.connect(analyser);
+      analyser.connect(audioContext.destination);
 
-      audioFilters = { bass, mids, treble, headroom };
+      audioAnalyser = analyser;
+      audioFilters = { bass, mids, treble, compressor, headroom };
       setAudioPreset(audioPreset);
       return true;
     } catch (error) {
       console.warn("MSMIMUSIC audio enhancer could not start:", error);
-      setText("#audio-quality-status", "EQ unavailable · playing the original audio.");
+      // If the graph was partially created, retain a direct output path rather
+      // than leaving the media element disconnected.
+      try { if (audioSourceNode && audioContext) audioSourceNode.connect(audioContext.destination); } catch {}
+      setText("#audio-quality-status", "Studio EQ unavailable · playing the original audio.");
       return false;
     }
   }
@@ -731,6 +747,19 @@
     return track;
   }
 
+  function loadTrackMetadataJob(track, cachedRecord = undefined) {
+    if (!track?.path) return Promise.resolve(track);
+    if (track.metadataLoaded && track.artist && track.album) return Promise.resolve(track);
+    let pending = metadataJobs.get(track.path);
+    if (!pending) {
+      pending = readMetadata(track, cachedRecord).finally(() => {
+        if (metadataJobs.get(track.path) === pending) metadataJobs.delete(track.path);
+      });
+      metadataJobs.set(track.path, pending);
+    }
+    return pending;
+  }
+
   /* ========================================================
      LIBRARY SCAN
   ======================================================== */
@@ -924,7 +953,7 @@
             if (skipMetadataScan) break;
             const batch = githubUncached.slice(index, index + batchSize);
             await Promise.all(batch.map(async track => {
-              await readMetadata(track, null);
+              await loadTrackMetadataJob(track, null);
               metadataReadCount++;
             }));
             if (currentView !== "admin" && currentView !== "search") renderCurrentView();
@@ -1027,7 +1056,7 @@
         const available = await loadTagReader();
         if (available) {
           for (let i = 0; i < newGithubTracks.length; i += 8) {
-            await Promise.all(newGithubTracks.slice(i, i + 8).map(track => readMetadata(track, null)));
+            await Promise.all(newGithubTracks.slice(i, i + 8).map(track => loadTrackMetadataJob(track, null)));
           }
         }
       }
@@ -1338,6 +1367,13 @@
     setText("#detail-artist", track.artist);
     setText("#now-title", track.name);
     setText("#now-artist", [track.artist, track.album].filter(Boolean).join(" · "));
+    setText("#stage-song-title", track.name || "Now playing");
+    setText("#stage-song-meta", [track.artist, track.album].filter(Boolean).join(" · ") || "MSMI MUSIC");
+    const stageCover = $("#stage-vinyl-cover");
+    if (stageCover) stageCover.innerHTML = track.art
+      ? '<img src="' + escapeHTML(track.art) + '" alt="">'
+      : '<span>MSMI</span>';
+    syncDiscoverPlaybackState();
     setText("#expanded-title", track.name);
     setText("#expanded-artist", track.artist || "Unknown Artist");
     setText("#expanded-album", track.album || "Unknown Album");
@@ -2211,20 +2247,26 @@
     };
 
     const fileBase = String(track.filename || track.path || "").split("/").pop();
-    const fallbackBase = fileBase.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    const withoutExtension = fileBase.replace(/\.[^.]+$/, "");
+    const fallbackBase = withoutExtension.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
     const taggedTitle = track.name && normalizeLyricsMatchText(track.name) !== normalizeLyricsMatchText(fallbackBase);
 
     if (taggedTitle) add(track.name);
+    add(track.title);
+    add(track.movieTitle && track.name ? track.name : "");
 
-    const segments = String(fileBase || "").replace(/\.[^.]+$/, "").split(/\s*[_|]\s*/);
-    for (const segment of segments.slice(0, 5)) {
+    const segments = withoutExtension.split(/\s*[_|]\s*/);
+    for (const segment of segments.slice(0, 7)) {
       const dashParts = segment.split(/\s+-\s+/).map(part => part.trim()).filter(Boolean);
-      if (dashParts.length > 1) add(dashParts.slice(1).join(" "));
+      if (dashParts.length > 1) {
+        add(dashParts.slice(1).join(" "));
+        add(dashParts.slice(1).join(" ").replace(/\b(video|song|lyrical|official)\b.*$/i, ""));
+      }
       add(segment);
     }
+    add(filenameTitle(fileBase));
     if (!taggedTitle) add(track.name);
-    add(fallbackBase);
-    return names.slice(0, 5);
+    return names.slice(0, 7);
   }
 
   function isUnknownLyricsMetadata(value) {
@@ -2372,7 +2414,7 @@
 
     let bestRecord = null;
     let bestScore = -1;
-    const searchNames = titleCandidates.slice(0, 3);
+    const searchNames = titleCandidates.slice(0, 4);
 
     for (const title of searchNames) {
       if (lyricsTrackPath !== track.path) return null;
@@ -2389,18 +2431,126 @@
     }
 
     if (!bestRecord?.syncedLyrics) {
-      const broadQuery = [titleCandidates[0], knownArtist ? track.artist : "", knownAlbum ? track.album : ""]
-        .filter(Boolean).join(" ");
-      if (broadQuery) {
+      const broadQueries = [
+        [titleCandidates[0], knownArtist ? track.artist : "", knownAlbum ? track.album : ""].filter(Boolean).join(" "),
+        [titleCandidates[1], knownArtist ? track.artist : "", knownAlbum ? track.album : ""].filter(Boolean).join(" ")
+      ].filter((value, index, list) => value && list.indexOf(value) === index);
+
+      for (const broadQuery of broadQueries) {
+        if (lyricsTrackPath !== track.path) return null;
         const records = await requestLRCLIB("https://lrclib.net/api/search?q=" + encodeURIComponent(broadQuery));
         const match = chooseLyricsSearchResult(records, track, titleCandidates, duration);
         if (match && match.score > bestScore) {
           bestRecord = match.record;
           bestScore = match.score;
         }
+        if (match?.record?.syncedLyrics && match.score >= 0.80) return match.record;
       }
     }
     return bestRecord;
+  }
+
+  async function requestLyricsOVH(track, titleCandidates, fallbackArtist = "") {
+    const knownArtist = !isUnknownLyricsMetadata(track.artist) ? track.artist : fallbackArtist;
+    const query = [titleCandidates[0] || "", knownArtist || "", track.album || ""]
+      .filter(value => value && !isUnknownLyricsMetadata(value)).join(" ");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    try {
+      if (!knownArtist && query) {
+        const suggestionResponse = await fetch(
+          "https://api.lyrics.ovh/suggest/" + encodeURIComponent(query),
+          { headers: { "Accept": "application/json" }, signal: controller.signal, cache: "no-store" }
+        );
+        if (suggestionResponse.ok) {
+          const suggestions = await suggestionResponse.json();
+          const list = Array.isArray(suggestions?.data) ? suggestions.data : [];
+          let best = null;
+          let bestScore = 0;
+          for (const item of list) {
+            const artist = item?.artist?.name || "";
+            const title = item?.title || "";
+            const titleScore = Math.max(0, ...titleCandidates.map(candidate => lyricsNameSimilarity(candidate, title)));
+            const score = titleScore + (artist ? 0.03 : 0);
+            if (artist && title && score > bestScore) {
+              best = { artist, title };
+              bestScore = score;
+            }
+          }
+          if (best && bestScore >= 0.62) {
+            const lyricResponse = await fetch(
+              "https://api.lyrics.ovh/v1/" + encodeURIComponent(best.artist) + "/" + encodeURIComponent(best.title),
+              { headers: { "Accept": "application/json" }, signal: controller.signal, cache: "no-store" }
+            );
+            if (lyricResponse.ok) {
+              const data = await lyricResponse.json();
+              if (typeof data?.lyrics === "string" && data.lyrics.trim()) {
+                return {
+                  trackName: best.title,
+                  artistName: best.artist,
+                  albumName: track.album || "",
+                  duration: Number(audio.duration || 0),
+                  instrumental: false,
+                  plainLyrics: data.lyrics.trim(),
+                  syncedLyrics: null,
+                  source: "lyrics.ovh"
+                };
+              }
+            }
+          }
+        }
+      } else if (knownArtist) {
+        for (const title of titleCandidates.slice(0, 3)) {
+          const lyricResponse = await fetch(
+            "https://api.lyrics.ovh/v1/" + encodeURIComponent(knownArtist) + "/" + encodeURIComponent(title),
+            { headers: { "Accept": "application/json" }, signal: controller.signal, cache: "no-store" }
+          );
+          if (lyricResponse.status === 404) continue;
+          if (!lyricResponse.ok) continue;
+          const data = await lyricResponse.json();
+          if (typeof data?.lyrics === "string" && data.lyrics.trim()) {
+            return {
+              trackName: title,
+              artistName: knownArtist,
+              albumName: track.album || "",
+              duration: Number(audio.duration || 0),
+              instrumental: false,
+              plainLyrics: data.lyrics.trim(),
+              syncedLyrics: null,
+              source: "lyrics.ovh"
+            };
+          }
+        }
+      }
+    } catch (error) {
+      if (error?.name !== "AbortError") console.info("lyrics.ovh fallback:", error.message || error);
+    } finally {
+      clearTimeout(timeout);
+    }
+    return null;
+  }
+
+  function parsePlainLyrics(value, duration) {
+    const lines = String(value || "")
+      .replace(/\r/g, "")
+      .split("\n")
+      .map(line => line.trim())
+      .filter(line => line.length > 1)
+      .filter(line => !/^(lyrics|verse\s*\d*|chorus|bridge|intro|outro|written by|produced by)\s*:?$/i.test(line))
+      .filter(line => /[\p{Script=Latin}\p{Script=Tamil}]/u.test(line));
+    if (!lines.length) return [];
+
+    // Plain lyrics have no timestamps. Distribute lines across the track using
+    // their relative length; label the mode as estimated, never true-sync.
+    const trackDuration = Number(duration || audio.duration || 0);
+    const weights = lines.map(line => Math.max(8, Math.min(70, line.length)));
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    let elapsed = 0;
+    return lines.map((text, index) => {
+      const item = { time: trackDuration > 0 ? (elapsed / totalWeight) * trackDuration : index * 4.5, text };
+      elapsed += weights[index];
+      return item;
+    });
   }
 
   function parseSynchronizedLyrics(value) {
@@ -2432,19 +2582,30 @@
 
   async function loadTrackLyrics(track) {
     if (!track?.path) return;
-    const key = lyricsCacheKey(track);
-    if (lyricsTrackPath === track.path && activeLyrics.length) return;
-
     lyricsTrackPath = track.path;
     activeLyrics = [];
+    activeLyricsMode = "none";
     const line = $("#player-lyrics-line");
+    const modeLabel = $("#player-lyrics-source");
     if (line) line.textContent = "Searching Tamil / English lyrics…";
+    if (modeLabel) modeLabel.textContent = "SEARCHING";
 
     try {
+      // Wait for the selected track's ID3 tags. This fixes false negatives
+      // caused by searching before artist and track title metadata are ready.
+      if (navigator.onLine && !track.metadataLoaded && !track.storagePath) {
+        await loadTrackMetadataJob(track).catch(error => {
+          console.info("Lyrics metadata fallback:", error.message || error);
+        });
+      }
+      if (lyricsTrackPath !== track.path) return;
+
+      const key = lyricsCacheKey(track);
       let entry = await readLyricsCacheEntry(key);
       if (!entry) {
         if (!navigator.onLine) {
-          if (lyricsTrackPath === track.path && line) line.textContent = "Connect to the internet to find lyrics";
+          if (line) line.textContent = "Connect to the internet to find lyrics";
+          if (modeLabel) modeLabel.textContent = "OFFLINE";
           return;
         }
 
@@ -2452,10 +2613,15 @@
         if (!pending) {
           pending = (async () => {
             const titleCandidates = getLyricsTitleCandidates(track);
-            const record = await findLyricsRecord(track, titleCandidates);
+            let record = await findLyricsRecord(track, titleCandidates);
+            if (!record?.syncedLyrics && !record?.plainLyrics && !record?.instrumental) {
+              const artistFallback = record?.artistName || "";
+              const fallback = await requestLyricsOVH(track, titleCandidates, artistFallback);
+              if (fallback) record = fallback;
+            }
             if (record) await writeLyricsCacheEntry(key, record, false);
             else await writeLyricsCacheEntry(key, null, true);
-            return {record: record || null, notFound: !record};
+            return { record: record || null, notFound: !record };
           })();
           lyricsInFlight.set(key, pending);
         }
@@ -2476,19 +2642,28 @@
       if (lyricsTrackPath !== track.path) return;
       const record = entry?.record;
       if (!record) {
-        if (line) line.textContent = "Synchronized lyrics not found for this song";
+        if (line) line.textContent = "Lyrics not available in the connected databases yet";
+        if (modeLabel) modeLabel.textContent = "NOT FOUND";
         return;
       }
       if (record.instrumental) {
         if (line) line.textContent = "Instrumental track";
+        if (modeLabel) modeLabel.textContent = "INSTRUMENTAL";
         return;
       }
 
       activeLyrics = parseSynchronizedLyrics(record.syncedLyrics);
+      if (activeLyrics.length) {
+        activeLyricsMode = "synced";
+        if (modeLabel) modeLabel.textContent = "SYNCED LYRICS";
+      } else if (record.plainLyrics) {
+        activeLyrics = parsePlainLyrics(record.plainLyrics, record.duration);
+        activeLyricsMode = activeLyrics.length ? "estimated" : "none";
+        if (modeLabel) modeLabel.textContent = activeLyrics.length ? "ESTIMATED TIMING" : "LYRICS";
+      }
+
       if (!activeLyrics.length) {
-        if (line) line.textContent = record.plainLyrics
-          ? "Lyrics found · sync timing unavailable"
-          : "Synchronized lyrics unavailable";
+        if (line) line.textContent = "Lyrics found, but no readable Tamil / English lines";
         return;
       }
       updateSynchronizedLyric();
@@ -2497,6 +2672,7 @@
         line.textContent = error?.name === "AbortError"
           ? "Lyrics search timed out · try again"
           : "Lyrics temporarily unavailable";
+        if (modeLabel) modeLabel.textContent = "RETRY LATER";
       }
       console.info("MSMI lyrics lookup:", error.message || error);
     }
@@ -2527,10 +2703,8 @@
 
     // Android WebView must use the native HTML media pipeline. Do not wait
     // for Web Audio or IndexedDB while the user's Play tap is still active.
-    if (!IS_ANDROID_APP && audioPreset !== "original") {
+    if (audioPreset !== "original") {
       ensureAudioProcessing();
-      await resumeAudioProcessing();
-    } else if (!IS_ANDROID_APP && audioSourceNode) {
       await resumeAudioProcessing();
     }
 
@@ -2560,7 +2734,7 @@
     // Actual playback start still depends on the connection and CDN latency.
     audio.preload = "auto";
     audio.setAttribute("playsinline", "");
-    if (IS_ANDROID_APP) audio.removeAttribute("crossorigin");
+    audio.crossOrigin = "anonymous";
 
     if (audio.src !== playbackURL) {
       audio.pause();
@@ -4226,6 +4400,101 @@
     </button>`;
   }
 
+  function syncDiscoverPlaybackState() {
+    const track = tracks[currentIndex];
+    const playing = !!track && !audio.paused;
+    const albums = getAlbums();
+    document.querySelectorAll(".discover-album-card[data-album-index]").forEach(card => {
+      const index = Number(card.dataset.albumIndex);
+      const album = albums[index];
+      const active = !!playing && !!album?.tracks.some(item => item.path === track.path);
+      card.classList.toggle("is-playing", active);
+      let indicator = card.querySelector(".album-card-playing");
+      if (active && !indicator) {
+        indicator = document.createElement("i");
+        indicator.className = "album-card-playing";
+        indicator.textContent = "NOW PLAYING";
+        card.querySelector(".discover-album-art")?.appendChild(indicator);
+      } else if (!active && indicator) {
+        indicator.remove();
+      }
+    });
+
+    document.querySelectorAll(".discover-song-row[data-track-index]").forEach(row => {
+      const active = playing && Number(row.dataset.trackIndex) === currentIndex;
+      row.classList.toggle("is-playing", !!active);
+    });
+    document.querySelectorAll(".track-row[data-row]").forEach(row => {
+      row.classList.toggle("playing", Number(row.dataset.row) === currentIndex && playing);
+    });
+  }
+
+  function setTopStagePlaying(isPlaying) {
+    const stage = $("#msmi-now-playing-stage");
+    if (stage) stage.classList.toggle("is-playing", !!isPlaying);
+    const disc = $("#stage-vinyl");
+    if (disc) disc.classList.toggle("is-spinning", !!isPlaying);
+    syncDiscoverPlaybackState();
+    if (isPlaying) startTopVisualizer();
+    else stopTopVisualizer();
+  }
+
+  function buildTopSpectrum() {
+    const host = $("#msmi-spectrum");
+    if (!host || host.childElementCount) return;
+    const count = 56;
+    for (let i = 0; i < count; i++) {
+      const peakA = Math.max(0, 1 - Math.abs(i - 20) / 9);
+      const peakB = Math.max(0, 1 - Math.abs(i - 47) / 6);
+      const wave = 0.12 + Math.max(peakA, peakB) * 0.82 +
+        (Math.sin(i * 0.91) + 1) * 0.055;
+      const bar = document.createElement("span");
+      bar.className = "spectrum-bar";
+      bar.style.setProperty("--bar-peak", Math.min(1, wave).toFixed(2));
+      bar.style.setProperty("--bar-delay", (-((i * 37) % 900)) + "ms");
+      host.appendChild(bar);
+    }
+  }
+
+  function startTopVisualizer() {
+    if (visualizerFrame || !$("#msmi-spectrum")) return;
+    const stage = $("#msmi-now-playing-stage");
+    if (stage && !stage.classList.contains("is-playing")) stage.classList.add("is-playing");
+    const bars = [...document.querySelectorAll("#msmi-spectrum .spectrum-bar")];
+    if (!bars.length) return;
+
+    const samples = audioAnalyser ? new Uint8Array(audioAnalyser.frequencyBinCount) : null;
+    const tick = timestamp => {
+      if (document.hidden || audio.paused || !stage?.isConnected) {
+        visualizerFrame = 0;
+        return;
+      }
+      if (timestamp - lastVisualizerFrameAt >= 48) {
+        lastVisualizerFrameAt = timestamp;
+        if (audioAnalyser && samples) {
+          audioAnalyser.getByteFrequencyData(samples);
+          const length = samples.length;
+          bars.forEach((bar, index) => {
+            const bin = Math.min(length - 1, Math.floor((index / bars.length) * length * 0.82));
+            const energy = samples[bin] / 255;
+            const smooth = 0.10 + Math.pow(energy, 0.78) * 0.95;
+            bar.style.transform = "scaleY(" + Math.min(1.18, smooth).toFixed(3) + ")";
+          });
+        }
+      }
+      visualizerFrame = requestAnimationFrame(tick);
+    };
+    visualizerFrame = requestAnimationFrame(tick);
+  }
+
+  function stopTopVisualizer() {
+    if (visualizerFrame) cancelAnimationFrame(visualizerFrame);
+    visualizerFrame = 0;
+    document.querySelectorAll("#msmi-spectrum .spectrum-bar").forEach(bar => {
+      bar.style.transform = "";
+    });
+  }
+
   function renderDiscover() {
     const container = $("#track-list");
     if (!container) return;
@@ -4272,7 +4541,7 @@
       }
       return list.map(track => {
         const index = tracks.indexOf(track);
-        return '<div class="discover-song-row">' +
+        return '<div class="discover-song-row" data-track-index="' + index + '">' +
           '<button type="button" class="discover-song-play" data-play-index="' + index + '">' +
           '<span class="discover-song-thumb">' +
           (track.art ? '<img src="' + escapeHTML(track.art) + '" alt="" loading="lazy">' : '♫') + '</span>' +
@@ -4311,6 +4580,7 @@
           '</div></section>');
 
     setText("#track-count", String(tracks.length));
+    syncDiscoverPlaybackState();
   }
 
   function renderAlbumDetail(album) {
@@ -5100,12 +5370,14 @@
     audio.addEventListener("play", () => {
       updatePlayButton();
       updateNowPlayingDetails();
+      setTopStagePlaying(true);
       syncAndroidMediaSession();
     });
     audio.addEventListener("pause", () => {
       updatePlayButton();
       $("#now-disc")?.classList.remove("disc-playing");
       $("#expanded-art-wrap")?.classList.remove("is-spinning");
+      setTopStagePlaying(false);
       syncAndroidMediaSession();
       savePlaybackState(true);
     });
@@ -5141,6 +5413,7 @@
     });
 
     audio.addEventListener("ended", () => {
+      setTopStagePlaying(false);
       savePlaybackState(true);
       nextTrack();
     });
@@ -5218,14 +5491,14 @@
       // Always start with the unaltered source stream. Equalizer presets can
       // still be selected manually later, but an old setting cannot reduce
       // the default fidelity of a fresh listening session.
-      audioPreset = "original";
-      localStorage.setItem("msmi-audio-preset", "original");
+      audioPreset = "studio";
+      localStorage.setItem("msmi-audio-preset", "studio");
       discoverLayout = localStorage.getItem("msmi-discover-layout") === "songs" ? "songs" : "albums";
     } catch { audioPreset = "original"; discoverLayout = "albums"; }
     audio.preload = "metadata";
     audio.setAttribute("playsinline", "");
-    if (!IS_ANDROID_APP) audio.crossOrigin = "anonymous";
-    else audio.removeAttribute("crossorigin");
+    audio.crossOrigin = "anonymous";
+    buildTopSpectrum();
     installUI();
     updateSelectionToolbar();
     setAudioPreset(audioPreset);
@@ -5237,6 +5510,7 @@
     // Keep idle browsing light; the selected track switches to auto preload.
     audio.preload = "metadata";
     audio.volume = Number($("#volume")?.value ?? 0.8);
+    buildTopSpectrum();
 
     refreshOfflineStatus().then(() => {
       if (tracks.length) renderCurrentView();
