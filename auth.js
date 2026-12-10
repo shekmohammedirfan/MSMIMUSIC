@@ -677,7 +677,13 @@
     }
 
     const user = data?.session?.user;
-    if (!user) return;
+    if (!user) {
+      if (!navigator.onLine && cachedOfflineProfile?.id &&
+          cachedOfflineProfile?.status === "approved") {
+        launchVerifiedOfflineSession(cachedOfflineProfile);
+      }
+      return;
+    }
 
     try {
       let userProfile;
@@ -695,6 +701,7 @@
     } catch (restoreError) {
       console.warn("Saved session is no longer approved:", restoreError);
       await supabase.auth.signOut();
+      localStorage.removeItem("msmi-last-approved-profile");
       message(
         restoreError.message || "Your session is no longer approved. Contact the admin.",
         "error"
