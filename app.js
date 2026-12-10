@@ -51,7 +51,7 @@
   const LYRICS_DB_VERSION = 1;
   const LYRICS_STORE_NAME = "records";
   const LYRICS_CACHE_MAX_AGE = 365 * 24 * 60 * 60 * 1000;
-  const LYRICS_NOT_FOUND_TTL = 8 * 60 * 60 * 1000;
+  const LYRICS_NOT_FOUND_TTL = 45 * 60 * 1000;
   let lyricsDBPromise = null;
   let lastLyricsRequestAt = 0;
   let albumLayout = "grid";
@@ -151,12 +151,12 @@
   }
 
   const AUDIO_PRESETS = {
-    original: { label: "Original", bass: 0, mids: 0, treble: 0 },
-    balanced: { label: "Balanced", bass: 0.5, mids: 0.8, treble: 0.8 },
-    bass: { label: "Bass boost", bass: 2.4, mids: 0.2, treble: 0.5 },
-    vocal: { label: "Vocal clarity", bass: -1.0, mids: 2.4, treble: 0.9 },
-    bright: { label: "Bright", bass: 0.0, mids: 0.9, treble: 1.6 },
-    studio: { label: "Studio clarity", bass: 0.6, mids: 1.4, treble: 0.9 }
+    original: { label: "Original", bass: 0, mids: 0, presence: 0, treble: 0 },
+    balanced: { label: "Balanced", bass: 0.5, mids: 0.3, presence: 0.6, treble: 0.6 },
+    bass: { label: "Bass boost", bass: 2.4, mids: 0.2, presence: 0.4, treble: 0.5 },
+    vocal: { label: "Vocal clarity", bass: -1.0, mids: 0.5, presence: 2.0, treble: 0.7 },
+    bright: { label: "Bright", bass: 0.0, mids: 0.5, presence: 1.0, treble: 1.5 },
+    studio: { label: "Studio clarity", bass: 0.6, mids: 0.5, presence: 1.2, treble: 0.7 }
   };
 
   function setAudioPreset(name, notify = false) {
@@ -168,6 +168,7 @@
     if (audioFilters) {
       audioFilters.bass.gain.setTargetAtTime(preset.bass, audioContext.currentTime, 0.06);
       audioFilters.mids.gain.setTargetAtTime(preset.mids, audioContext.currentTime, 0.06);
+      audioFilters.presence.gain.setTargetAtTime(preset.presence, audioContext.currentTime, 0.06);
       audioFilters.treble.gain.setTargetAtTime(preset.treble, audioContext.currentTime, 0.06);
     }
 
@@ -210,9 +211,14 @@
       mids.frequency.value = 1100;
       mids.Q.value = 0.85;
 
+      const presence = audioContext.createBiquadFilter();
+      presence.type = "peaking";
+      presence.frequency.value = 2800;
+      presence.Q.value = 1.05;
+
       const treble = audioContext.createBiquadFilter();
       treble.type = "highshelf";
-      treble.frequency.value = 7200;
+      treble.frequency.value = 8200;
 
       const compressor = audioContext.createDynamicsCompressor();
       compressor.threshold.value = -18;
@@ -232,14 +238,15 @@
 
       audioSourceNode.connect(bass);
       bass.connect(mids);
-      mids.connect(treble);
+      mids.connect(presence);
+      presence.connect(treble);
       treble.connect(compressor);
       compressor.connect(headroom);
       headroom.connect(analyser);
       analyser.connect(audioContext.destination);
 
       audioAnalyser = analyser;
-      audioFilters = { bass, mids, treble, compressor, headroom };
+      audioFilters = { bass, mids, presence, treble, compressor, headroom };
       setAudioPreset(audioPreset);
       return true;
     } catch (error) {
