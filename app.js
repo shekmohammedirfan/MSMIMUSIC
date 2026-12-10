@@ -4284,12 +4284,6 @@
         return;
       }
 
-      const discoverSongFilter = target.closest("#discover-song-filter");
-      if (discoverSongFilter) {
-        discoverSort = discoverSongFilter.value;
-        renderDiscover();
-        return;
-      }
       const discoverLayoutButton = target.closest("[data-discover-layout]");
       if (discoverLayoutButton) {
         discoverLayout = discoverLayoutButton.dataset.discoverLayout === "list" ? "list" : "grid";
@@ -4478,6 +4472,11 @@
     });
 
     document.addEventListener("input", event => {
+      if (event.target?.id === "discover-song-filter") {
+        discoverSort = event.target.value;
+        renderDiscover();
+        return;
+      }
       if (event.target?.id === "admin-album-group-search") {
         const term = event.target.value.trim().toLowerCase();
         document.querySelectorAll("[data-admin-group-row]").forEach(row => {
